@@ -1,0 +1,87 @@
+% !TeX root = ../main.tex
+\section{Evaluation: Normal production capture}
+\label{sec:production_training_capture}
+
+This chapter trains and evaluates the model on the telemetry of a three-day production simulation. The orders of that simulation are issued by the Node-RED factory orchestrator described in Section~\ref{subsec:factory-orchestrator-implementation}. No records from a working plant were available, so the simulation supplies the capture. With plant data the procedure would be the same: a stretch of healthy operation, and a representation of that factory sufficient in the operating modes it contains. This section records the capture used for the fit: which modes were distinguished, which mix was taken as normal for this cell, what the run produced, and the reconstruction scores and thresholds. Checking that an injected fault is labelled anomalous, and that ordinary production is not, is a later experiment and is not reported here.
+
+\subsection{Operating modes and the target mix}
+\label{subsec:production_modes}
+
+A healthy vehicle in this cell is either charging, stopped, or moving, and moving is not one regime. A sample is \textbf{charging} when the vehicle reports the charger connected. It is \textbf{moving} when it is off the charger and either the forward speed or the yaw rate is at least $0.05$ in magnitude, so cruise, acceleration, braking and the spot turn at a corner count as motion. A moving sample is \textbf{loaded} when the state reports a load on board, and \textbf{empty} when it does not: the payload changes the current the model has to treat as ordinary. Everything else off the charger is \textbf{stopped}, with the battery usable and the vehicle waiting for the next order. A load while stopped is only the brief pick or drop, so the load distinction is kept on the moving rows.
+
+Published fleets do not share one percentage. On a rechargeable-battery line with nine AGVs, Lee, Park and Jang measure about $31$--$34\,\%$ of the shift in use and $17$--$21\,\%$ charging, the rest being idle or empty travel, and both figures move with the rule that parks an idle vehicle~\cite{lee2024idleagv}. The target for this five-robot cell follows that measurement: charging stays in the same band, and the off-charger time is set so that moving sits a little above the utilisation they report.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Target share of each healthy operating mode}
+\label{tab:production_mode_target}
+\vspace{0.2cm}
+\begin{tabular}{ll}
+\toprule
+\textbf{Mode} & \textbf{Target share of the capture} \\
+\midrule
+Moving  & $40$--$50\,\%$ \\
+Stopped & $30$--$40\,\%$ \\
+Charging & $15$--$20\,\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The band is a design choice for this cell, not a universal constant. Landing inside it, or against its edge, is the success criterion for the capture. A plant with longer routes, a different charge window or a different batch size would justify a different band, and would need its own capture.
+
+\subsection{The production run}
+\label{subsec:production_run}
+
+The orders came from the Node-RED factory orchestrator. Five vehicles, \texttt{t11} to \texttt{t15}, ran the wheel and chassis line continuously. No fault was injected: \texttt{fault\_active} is false on every retained row. The discharge clock and the $0.5\mathrm{C}$ charger are those of Section~\ref{sec:physical_modeling}. The orchestrator still docks a vehicle at $20\,\%$ and releases it near full.
+
+The retained interval is 27~November~2026 16:24:35~UTC to 30~November~2026 07:53:59~UTC, $63.5$~hours. That is the three-day production campaign, closed when the capture was taken for training rather than at a round $72$~hours. Silver holds $1{,}048{,}345$ rows for the interval. The largest gap between consecutive samples of one vehicle is $2.2$~seconds, below the $5$~second limit that would drop a window.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Operating-mode shares in the retained production capture}
+\label{tab:production_mode_measured}
+\vspace{0.2cm}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Mode} & \textbf{Share of rows} & \textbf{Against the target} \\
+\midrule
+Moving, with load    & $23.1\,\%$ & \\
+Moving, without load & $23.3\,\%$ & together $46.3\,\%$, inside $40$--$50\,\%$ \\
+Stopped              & $41.0\,\%$ & just above $30$--$40\,\%$ \\
+Charging             & $12.6\,\%$ & just below $15$--$20\,\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Moving falls inside the band, and the two legs of it are almost equal. Each mission picks up, travels, drops, and returns over a leg of the same length, so loaded and empty travel take about the same share of the rows. The empty share is slightly higher because the trip to the charger and back carries no load. Stopped and charging sit on either side of their bands, each by about one or two points. For an unsupervised normal class that is the result that was required: charging, waiting, loaded travel and empty travel are all present, and none of them dominates the way a dock-heavy capture would.
+
+\subsection{Fit on this factory}
+\label{subsec:production_fit}
+
+Windows are $60$ samples long with step $1$, built per vehicle, and split chronologically $80/20$ so the validation windows of a vehicle are later than its training windows. The eight contracted channels are forward speed, yaw rate, battery voltage, current and temperature, and motor current, temperature and power. The run is \texttt{gru-h64-l32-w60-factory-2026-11-27} in the MLflow experiment \texttt{agv-anomaly-detection} (run \texttt{98d4734af4a2452586cf43049f1231b0}), registered as version~1 of \texttt{agv-gru-autoencoder}.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Reconstruction fit and the two score thresholds}
+\label{tab:production_training_metrics}
+\vspace{0.2cm}
+\begin{tabular}{ll}
+\toprule
+\textbf{Quantity} & \textbf{Value} \\
+\midrule
+Rows / windows                         & $1{,}048{,}345$ / $1{,}048{,}050$ \\
+Training / validation windows          & $838{,}441$ / $209{,}609$ \\
+Best validation MSE                    & $0.01742$ (epoch $48$ of $50$) \\
+Validation reconstruction error        & mean $0.01742$, standard deviation $0.02935$ \\
+Suspicious threshold                   & $0.0761$ (mean $+\,2$ standard deviations) \\
+Anomaly threshold                      & $0.1348$ (mean $+\,4$ standard deviations) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The suspicious threshold is the warning level and the anomaly threshold is the level above which a window is raised. Both are read from the validation reconstruction error of this capture. They describe how far a window sits from the production the model has memorised. They do not, by themselves, say that a mechanical fault is caught or that a healthy window is spared. That check is still to be done.
+
+The same fit should be repeated for each factory. The normal class here is this cell: these routes, this batch cadence and this charge policy. Another plant moves the share of charging, of waiting, and of loaded and empty travel, and the level of current, speed and temperature that counts as ordinary. A scaler and a threshold carried across from this capture would treat that other ordinary day as a deviation. The procedure above is the one to rerun there. The weights are not.

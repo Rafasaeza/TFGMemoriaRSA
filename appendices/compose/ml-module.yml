@@ -34,7 +34,7 @@ services:
       - S3_SECRET_KEY=${S3_SECRET_KEY:-admin123456}
       - ICEBERG_WAREHOUSE=${ICEBERG_WAREHOUSE:-s3a://lakehouse/iceberg}
       - ICEBERG_SILVER_TABLE=${ICEBERG_SILVER_TABLE:-lakehouse.silver.fleet_features}
-      - ML_GROUP_BY=${ML_GROUP_BY:-agv_id}
+      - ML_GROUP_BY=${ML_GROUP_BY:-key}
       - ML_FEATURES=${ML_FEATURES:-}
       - ML_SPLIT_STRATEGY=${ML_SPLIT_STRATEGY:-chronological}
       - ML_SCALER_FILE=${ML_SCALER_FILE:-scaler.pkl}

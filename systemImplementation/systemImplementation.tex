@@ -250,7 +250,7 @@ The subscription uses Quality of Service 1 and a persistent session under the fi
 \paragraph{From Redpanda to QuestDB.}
 The same \texttt{telemetry-bridge} is the path into QuestDB. A name filter keeps the MQTT metric on the Kafka output, and puts \texttt{fleet-features} and \texttt{fleet-anomalies} on the QuestDB output, so a state message is not written into a table and a feature row is not published back onto Redpanda. Each of those two consumers has its own group, so a restart continues from the last committed record rather than from the start of the topic.
 
-The value is parsed as JSON. The field \texttt{timestamp} is the designated time. Strings that name a vehicle, a map, a model, or a channel are tags, and the measurements are typed fields, so the line protocol matches the columns the SQL has already declared. The write is InfluxDB line protocol over HTTP, posted to port 9000 of QuestDB, which is the same port as the console. The Kafka key is not a column: the identity is inside the JSON. \texttt{agv\_id} is the serial number, and \texttt{vehicle\_key} is \texttt{manufacturer:serialNumber}.
+The value is parsed as JSON. The field \texttt{timestamp} is the designated time. Strings that name a vehicle, a map, a model, or a channel are tags, and the measurements are typed fields, so the line protocol matches the columns the SQL has already declared. The write is InfluxDB line protocol over HTTP, posted to port 9000 of QuestDB, which is the same port as the console. The Kafka key is not a column: the identity is inside the JSON. \texttt{agv\_id} is the serial number, and \texttt{key} is \texttt{manufacturer:serialNumber}.
 
 \section{Stream Processing Layer: Apache Spark Implementation}
 \label{sec:spark-implementation}
@@ -274,38 +274,26 @@ The container initialization is governed by health-check and completion dependen
 
 Once all dependencies are satisfied, streaming execution is launched using \texttt{spark-submit} in local client mode (\texttt{local[*]}), dynamically resolving the required Kafka integration library (\texttt{spark-sql-kafka-0-10}) and Amazon S3A connector (\texttt{hadoop-aws}).
 
-
-\paragraph{Apache Iceberg Catalog Configuration:}
-The catalog considered first was a \textbf{Hadoop Iceberg catalog}.
-Spark would have set \texttt{spark.sql.catalog.\allowbreak lakehouse.type = hadoop} and pointed the warehouse at \texttt{s3a://lakehouse/iceberg}, keeping the metadata tree as files in MinIO and adding no extra service.
-That layout fits a single writer.
-The same tables are opened by several Iceberg clients: the Bronze, Silver and inference jobs, the maintenance job, and the PyIceberg reader used for training.
-A Hadoop catalog has no shared commit service, and PyIceberg does not implement it, so each client would have resolved the current metadata on its own.
-The catalog is therefore an Iceberg \textbf{REST} service (\texttt{iceberg-rest}, the Apache Iceberg 1.8.1 REST fixture).
-Spark sets \texttt{spark.sql.catalog.lakehouse.type = rest} and \texttt{spark.sql.catalog.lakehouse.uri} to \texttt{http://iceberg-rest:8181}.
-The warehouse path is unchanged, so Parquet files and metadata files stay in MinIO, in line with the lakehouse design of Chapter~\ref{chap:system_architecture} (Section~\ref{subsec:table-format-iceberg}).
-The service stores namespace and table pointers in SQLite on the \texttt{iceberg-catalog} volume.
-Tables that already existed under the Hadoop layout were registered once: each \texttt{version-hint.text} was read and submitted to the REST register endpoint, and the historical snapshots remained the current tables.
-
 \subsection{Jobs} 
 The streaming layer is implemented through a set of dedicated Spark Structured Streaming jobs, each responsible for a specific stage of the data pipeline. 
 Three streaming data-path jobs compose the Medallion pipeline: 
   \begin{itemize} 
-    \item \texttt{vda5050\_state\_writer}: Persists raw VDA5050 telemetry from Kafka into the Bronze layer. 
+    \item \texttt{fleet\_vda5050\_state\_writer}: Persists raw VDA5050 telemetry from Kafka into the Bronze layer. 
     \item \texttt{fleet\_features\_writer}: Extracts, transforms and enriches telemetry into a machine-learning-ready feature representation. 
     \item \texttt{anomaly\_detector}: Scores the live feature stream and publishes each window to \texttt{fleet-anomalies}.
   \end{itemize} In addition, an auxiliary operational job (\texttt{spark-maintenance}) executes asynchronously outside the streaming data flow to perform automated compaction and metadata maintenance on the Iceberg tables.
 
-  The three streaming jobs do not share one output pattern. The Bronze job only appends the raw payload to Iceberg. The Silver job appends the curated features to Iceberg and publishes the same records to Redpanda. The inference job does the same with its scores: it appends them to \texttt{lakehouse.gold.fleet\_anomalies} and publishes them to \texttt{fleet-anomalies}. QuestDB keeps a seven-day copy of that topic for the dashboards. The Gold table is the copy that remains, so a later query can count how many windows were normal, suspicious, or anomalous in one year and in the next.
+  The three streaming jobs follow two distinct egress topologies. The Bronze ingestion job adheres to a single-sink pattern, persisting raw telemetry payloads exclusively into Apache Iceberg. Conversely, both the Silver feature engineering job and the Gold inference job implement a dual-sink pattern, concurrently fanning out each micro-batch across analytical persistence and real-time event streaming:
 
-  \paragraph{Dual sink of the Silver job} The feature engineering job writes its batch to two destinations:
+  \paragraph{Dual-sink streaming pattern:}
+  The dual-sink design bifurcates data egress across two complementary storage tiers:
     \begin{itemize}
-      \item \textbf{Analytical persistence (MinIO):} The curated rows are appended to the Silver Iceberg table, which is the history used to train the next model.
-      \item \textbf{Event streaming (Redpanda):} The same rows are published to \texttt{fleet-features}, which is the stream the inference job scores.
+      \item \textbf{Analytical persistence (MinIO / Iceberg):} The Silver job appends curated feature rows to \texttt{lakehouse.silver.fleet\_features} to serve historical scans and offline model retraining, whilst the Gold inference job appends scored anomaly windows to \texttt{lakehouse.gold.fleet\_anomalies} to guarantee long-term historical auditability and compliance beyond operational retention limits.
+      \item \textbf{Event streaming (Redpanda):} The Silver job publishes curated features to the \texttt{fleet-features} topic to feed downstream real-time consumers, whilst the Gold inference job emits scored windows and attribution vectors to \texttt{fleet-anomalies} for real-time alerting, live operator visualisation in Grafana, and ingestion into QuestDB.
     \end{itemize}
 
 \subsection{Bronze Ingestion Job} \label{subsec:bronze-ingestion-job} 
-The Bronze ingestion job (\texttt{vda5050\_state\_writer.py}) constitutes the entry point of the Medallion architecture. 
+The Bronze ingestion job (\texttt{fleet\_vda5050\_state\_writer.py}) constitutes the entry point of the Medallion architecture. 
 Its responsibility is to persist the incoming telemetry stream without modification, creating an immutable historical record of the original VDA5050 messages.
 Unlike subsequent processing stages, no feature extraction, filtering, aggregation or deduplication is applied during Bronze ingestion. 
 The objective of this layer is to preserve the raw telemetry exactly as it was received from the messaging infrastructure, ensuring full data lineage, reproducibility and auditability. 
@@ -315,28 +303,29 @@ Spark is configured to access MinIO through the S3A filesystem connector, using 
 
 The target Iceberg table represents the Bronze layer of the data platform and stores the complete telemetry payload together with ingestion metadata required for historical analysis and full data lineage.
 \paragraph{Ingestion and Storage Configuration} 
-The job executes micro-batches at a configurable interval, defined by the environment variable \texttt{PROCESSING\_INTERVAL\_BRONZE}, fifteen seconds by default.
+The job executes micro-batches at a configurable interval, defined by the environment variable \texttt{PROCESSING\_INTERVAL\_BRONZE}, five minutes by default. The other jobs read the Kafka topic rather than this table, so the archive does not need the cadence of the operational path.
 \subsection{Silver Feature Engineering Job}
 \label{subsec:silver-feature-engineering-job}
 
 The Silver job is \texttt{fleet\_features\_writer.py}, submitted by the service \texttt{spark-fleet-features}. It reads \texttt{fleet-vda5050-state}. On each micro-batch, \texttt{extract\_fleet\_features} parses the JSON payload, keeps the event time of the message, and flattens position, velocity, and battery into columns. Motor current, voltage, temperature, speed, torque, power, and back electromotive force are read from the \texttt{information} array, from the entry whose type is \texttt{motor\_telemetry}. A message without a serial number is dropped. The fault flag is the telemetry flag when it is present, and otherwise the presence of a VDA~5050 error.
 
-The batch is appended to \texttt{lakehouse.silver.fleet\_features} and published to \texttt{fleet-features}. Both writes go through the shared sink helpers. The column \texttt{agv\_id} keeps the serial number from the VDA~5050 document, and \texttt{manufacturer} keeps the firm. The column \texttt{vehicle\_key} and the Kafka key are the same string, \texttt{manufacturer:serialNumber}, because a serial number alone would join two manufacturers in one partition and in a training window. Rows are sorted by \texttt{agv\_id} and by time before the Iceberg append. The table is created on startup if it is missing, partitioned by day, from the schema generated out of \texttt{schema/fleet\_features.yml}.
+The batch is appended to \texttt{lakehouse.silver.fleet\_features} and published to \texttt{fleet-features}. Both writes go through the shared sink helpers. The column \texttt{agv\_id} keeps the serial number from the VDA~5050 document, and \texttt{manufacturer} keeps the firm. The column \texttt{key} and the Kafka key are the same string, \texttt{manufacturer:serialNumber}, because a serial number alone would join two manufacturers in one partition and in a training window. Rows are sorted by \texttt{key} and by time before the Iceberg append. The table is created on startup if it is missing, partitioned by day, from the schema generated out of \texttt{schema/fleet\_features.yml}.
 
-The trigger interval is \texttt{PROCESSING\_INTERVAL\_SILVER}, three seconds by default, against fifteen seconds for Bronze. The shorter interval is there because the inference job scores this publication as it arrives. The checkpoint is stored under the lakehouse checkpoint prefix, in \texttt{fleet\_features\_writer}.
+The trigger interval is \texttt{PROCESSING\_INTERVAL\_SILVER}, one second by default, the same cadence as the inference job that scores this publication. Bronze commits on \texttt{PROCESSING\_INTERVAL\_BRONZE}, five minutes by default, because that table only archives the raw topic and the other jobs do not read it. The checkpoint is stored under the lakehouse checkpoint prefix, in \texttt{fleet\_features\_writer}.
 
 \subsection{Inference Job}
 \label{subsec:gold-inference-job}
+\textit{Architectural counterpart: Chapter~\ref{chap:system_architecture}, Section~\ref{subsec:arch_ml_inference}.}
 
-The third streaming stage is \texttt{anomaly\_detector.py}, submitted by \texttt{spark-anomaly-detector}. It consumes \texttt{fleet-features}. It does not read the Silver table it has just been written beside. The windowing, the production model, the scaler, and the classes \texttt{NORMAL}, \texttt{SUSPICIOUS}, and \texttt{ANOMALY} are those of Section~\ref{subsec:ml-inference-implementation}.
+The final streaming stage of the Medallion pipeline is \texttt{anomaly\_detector.py}, submitted by the containerised service \texttt{spark-anomaly-detector}. It executes micro-batches on a one-second trigger (\texttt{PROCESSING\_INTERVAL\_INFERENCE}), subscribing directly to the \texttt{fleet-features} Kafka topic rather than reading the Silver Iceberg table.
 
-Each scored window is appended to \texttt{lakehouse.gold.fleet\_anomalies} and written to \texttt{fleet-anomalies}. The Kafka key and the field \texttt{vehicle\_key} are both \texttt{manufacturer:serialNumber}, while \texttt{agv\_id} remains the serial, so the QuestDB symbol \texttt{vehicle\_key} is the same vehicle as the partition. The event carries the window bounds, the model name and version, the score, both thresholds, the class, and up to three channels with their share of the error. The Iceberg row keeps those scalar fields and is partitioned by day. QuestDB ingests the topic through the Telegraf bridge of Section~\ref{subsec:telegraf_integration} and drops it after seven days. A count by year is a query on the Gold table, which still holds the rows after maintenance has compacted the small files. Maintenance expires old snapshots and keeps the last two, so the comparison uses the current table rather than an old snapshot. If the Iceberg append fails, the job logs the error and still publishes to Kafka, so the dashboard is not blocked by the archive. The checkpoint is local to the container and is removed on start, so a restart follows the live tail of \texttt{fleet-features}. An interval that was missed remains in the Silver table and can be read again by a training-style scan.
+Operating under the dual-sink topology, the job appends each scored window to the Gold layer (\texttt{lakehouse.gold.fleet\_anomalies}) and simultaneously emits the detection event to the \texttt{fleet-anomalies} Kafka topic, keyed by \texttt{key} (\texttt{manufacturer:serialNumber}). The checkpoint directory is local to the container and cleared upon initialisation, ensuring that container restarts immediately resume tracking the live head of the stream. A comprehensive explanation of the sliding window buffer, PyTorch model scoring, reconstruction error thresholds, and MLflow artifact resolution is presented in Section~\ref{subsec:ml-inference-implementation}.
 
 \subsection{Lakehouse Maintenance Job}
 \label{subsec:lakehouse-maintenance-job}
 \textit{Architectural counterpart: Chapter~\ref{chap:system_architecture}, Section~\ref{subsec:arch-lakehouse-maintenance}.}
 
-Continuous micro-batch ingestion into the Bronze table (every 15~seconds) and Silver table (every 3~seconds) continuously writes small Parquet files and generates rapid metadata commits. Over time, this causes the small files problem and metadata bloat. To counteract this without impacting the latency or memory footprint of the active streaming jobs, lakehouse maintenance is decoupled into a dedicated two-stage operational service:
+Continuous micro-batch ingestion into the Bronze table (every 5~minutes) and Silver table (every 1~second) writes small Parquet files and generates metadata commits. Over time, this causes the small files problem and metadata bloat. To counteract this without impacting the latency or memory footprint of the active streaming jobs, lakehouse maintenance is decoupled into a dedicated two-stage operational service:
 
 \begin{enumerate}
     \item \textbf{Smart Observer Daemon (\texttt{maintenance\_watcher.py}):} A lightweight background daemon executed directly under Python~3 without instantiating an Apache Spark session or JVM. At configurable polling intervals (\texttt{MAINTENANCE\_POLL\_INTERVAL}, default 300~seconds), the daemon calls the REST catalog (\texttt{GET /v1/namespaces/\{namespace\}/tables/\{table\}}). The response carries the current metadata document. The daemon counts its snapshots and measures the document size in kilobytes. It does not read \texttt{version-hint.text}, which belonged to the Hadoop catalog. Maintenance is dynamically triggered only when either of two operational thresholds is breached:
@@ -360,7 +349,7 @@ The job accepts a configurable target via \texttt{MAINTENANCE\_TARGET} (\texttt{
 \label{sec:data-lakehouse-implementation}
 \textit{Architectural counterpart: Chapter~\ref{chap:system_architecture}, Section~\ref{sec:data-lakehouse-layer}.}
 
-The lakehouse is the MinIO bucket \texttt{lakehouse}. The warehouse path is \texttt{s3a://lakehouse/iceberg}, and the streaming checkpoints sit beside it under \texttt{s3a://lakehouse/checkpoints}. Table files stay in that bucket. The pointers to the current metadata are held by the REST catalog of Section~\ref{subsec:spark-docker-definition}, which the Spark jobs, maintenance and training share.
+The lakehouse is the MinIO bucket \texttt{lakehouse}. The warehouse path is \texttt{s3a://lakehouse/iceberg}, and the streaming checkpoints sit beside it under \texttt{s3a://lakehouse/checkpoints}. Table files stay in that bucket. The pointers to the current metadata are held by the REST catalog of Section~\ref{subsec:iceberg-catalog-implementation}, which the Spark jobs, maintenance and training share.
 
 Three tables are created by the jobs. \texttt{lakehouse.bronze.fleet\_vda5050\_state} keeps every raw state message. \texttt{lakehouse.silver.fleet\_features} keeps the curated row, and it is the table the trainer reads. \texttt{lakehouse.gold.fleet\_anomalies} keeps every scored window, with the model version and the class, so the history of detections outlives the seven-day retention of QuestDB. The maintenance job of Section~\ref{subsec:lakehouse-maintenance-job} compacts all three.
 
@@ -377,13 +366,27 @@ Two services are defined within the Docker Compose deployment:
 
 Both services are attached to the \texttt{lakehouse-net} network, ensuring isolated communication with the Spark stream processing tier. The service file is Listing~\ref{lst:minio-docker-compose}.
 
+\subsection{Metadata Catalog Service: Apache Iceberg REST}
+\label{subsec:iceberg-catalog-implementation}
+
+The catalog considered first was a \textbf{Hadoop Iceberg catalog}.
+Spark would have set \texttt{spark.sql.catalog.\allowbreak lakehouse.type = hadoop} and pointed the warehouse at \texttt{s3a://lakehouse/iceberg}, keeping the metadata tree as files in MinIO and adding no extra service.
+That layout fits a single writer.
+The same tables are opened by several Iceberg clients: the Bronze, Silver and inference jobs, the maintenance job, and the PyIceberg reader used for training.
+A Hadoop catalog has no shared commit service, and PyIceberg does not implement it, so each client would have resolved the current metadata on its own.
+
+The catalog is therefore an Iceberg \textbf{REST} service (\texttt{iceberg-rest}, the Apache Iceberg 1.8.1 REST fixture).
+Spark sets \texttt{spark.sql.catalog.lakehouse.type = rest} and \texttt{spark.sql.catalog.lakehouse.uri} to \texttt{http://iceberg-rest:8181}.
+The warehouse path is unchanged, so Parquet files and metadata files stay in MinIO, in line with the lakehouse design of Chapter~\ref{chap:system_architecture} (Section~\ref{subsec:table-format-iceberg}).
+The service stores namespace and table pointers in SQLite on the \texttt{iceberg-catalog} volume.
+Tables that already existed under the Hadoop layout were registered once: each \texttt{version-hint.text} was read and submitted to the REST register endpoint, and the historical snapshots remained the current tables.
 
 \subsection{Table Format Implementation: Apache Iceberg}
 \label{subsec:iceberg-implementation}
 
 Each streaming job creates its table with \texttt{CREATE TABLE IF NOT EXISTS} on startup, through \texttt{ensure\_iceberg\_table}. The Bronze table has three columns: the Kafka routing key, the raw JSON value, and the ingestion timestamp. The Silver table has the columns of \texttt{schema/fleet\_features.yml}. That file is the source of the Spark schema and of the QuestDB DDL, so the analytical table and the operational table name the same fields. The Gold table stores the scored window: the event time, the vehicle, the window bounds, the model name and version, the score, both thresholds, the class, and the three leading channels.
 
-The three tables are partitioned by day on \texttt{timestamp}. Inside a partition the Bronze rows are ordered by key and time, and the Silver and Gold rows by vehicle and time. Parquet is compressed with zstd. The target file size is 64~MiB, which is the size the maintenance rewrite aims at. The write distribution mode is \texttt{none}, so a micro-batch is appended without a reshuffle. A bounded number of previous metadata versions is kept, and a failed commit is retried. The catalog is the REST catalog already set on the Spark session. It is not repeated here.
+The three tables are partitioned by day on \texttt{timestamp}. Inside a partition the Bronze rows are ordered by key and time, and the Silver and Gold rows by vehicle and time. Parquet is compressed with zstd. The target file size is 64~MiB, which is the size the maintenance rewrite aims at. The write distribution mode is \texttt{none}, so a micro-batch is appended without a reshuffle. A bounded number of previous metadata versions is kept, and a failed commit is retried. The catalog is the REST catalog of Section~\ref{subsec:iceberg-catalog-implementation}.
 
 \section{QuestDB Implementation and Integration}
 \label{sec:questdb-implementation}
@@ -426,7 +429,7 @@ Training calls \texttt{build\_windows} and \texttt{split\_windows}. Inference ca
 
 Training is the \texttt{ml-train} service, built from \texttt{docker/ml-module}. It belongs to the Compose profile \texttt{ml}, so a normal stack start does not launch it. A run is started explicitly, after MinIO and the MLflow server are healthy, and the container joins \texttt{lakehouse-net} to read the warehouse and \texttt{ml-net} to reach the tracking server. Endpoints, the date range, and the training hyperparameters come from the root environment file. The service reads them through a typed configuration object rather than from constants in the source.
 
-The entry point \texttt{training/train.py} executes one pipeline. \texttt{IcebergDatasetReader} loads \texttt{lakehouse.silver.\allowbreak fleet\_features} for the requested interval through PyIceberg and the same REST catalog (\texttt{ICEBERG\_CATALOG\_TYPE=rest}). PyIceberg does not implement a Hadoop catalog, which is one reason the platform moved off that first design. The scan returns a table ordered by vehicle and by time. The column \texttt{agv\_id} stores the serial. Before the windows are cut, the reader prefixes that serial with its manufacturer, and leaves a value that already carries the prefix unchanged, so an older row and a new row of the same vehicle fall in one series.
+The entry point \texttt{training/train.py} executes one pipeline. \texttt{IcebergDatasetReader} loads \texttt{lakehouse.silver.\allowbreak fleet\_features} for the requested interval through PyIceberg and the same REST catalog (\texttt{ICEBERG\_CATALOG\_TYPE=rest}). PyIceberg does not implement a Hadoop catalog, which is one reason the platform moved off that first design. The scan returns a table ordered by vehicle and by time. The reader groups windows by the composite identifier column \texttt{key} (\texttt{manufacturer:serialNumber}), guaranteeing that sliding windows never cross boundaries between distinct vehicles.
 
 \texttt{build\_windows} cuts one window per step inside each vehicle. \texttt{split\_windows} assigns the earliest 80\,\% of each vehicle's windows to training and the later tail to validation. \texttt{FeatureScaler} fits a \texttt{StandardScaler} on the training windows only, writes \texttt{artifacts/scaler.pkl}, and transforms the validation windows with those frozen statistics.
 
@@ -445,11 +448,11 @@ A run is launched from the repository root once the lakehouse and MLflow are up,
 
 Scoring is the service \texttt{spark-anomaly-detector}. It submits \texttt{anomaly\_detector.py} with \texttt{spark-submit} in local mode, after the Silver streaming job has started and the MLflow server is healthy. It mounts the same \texttt{ml-common} tree and the same contract file.
 
-The query subscribes to \texttt{fleet-features} with a one-second trigger and begins at the latest offset. Each micro-batch is processed in \texttt{foreachBatch}. Records that fail the contract are counted and dropped. The surviving records update the per-vehicle buffer. Completed windows are scaled with the \texttt{StandardScaler} downloaded from the MLflow run of the resolved model, then reconstructed by that model in evaluation mode. The score of a window is its mean squared error. It is labeled \texttt{NORMAL}, \texttt{SUSPICIOUS}, or \texttt{ANOMALY} against the two levels carried by the training metadata of that version, by default the validation mean plus two and plus four standard deviations. Windows above the warning level also carry the channels with the largest share of the error.
+The query subscribes to \texttt{fleet-features} with a one-second trigger and begins at the latest offset. Each micro-batch is processed in \texttt{foreachBatch}. Records that fail the contract are counted and dropped. The surviving records update the per-vehicle buffer. Completed windows are scaled with the \texttt{StandardScaler} downloaded from the MLflow run of the resolved model, then reconstructed by that model in evaluation mode. The score of a window is its mean squared error. It is labeled \texttt{NORMAL}, \texttt{SUSPICIOUS}, or \texttt{ANOMALY} against the two levels carried by the training metadata of that version: a warning threshold at two standard deviations above the validation mean, and an anomaly threshold set to the maximum reconstruction error observed across normal baseline data. 
 
-The batch is appended to \texttt{lakehouse.gold.fleet\_anomalies} and written to the topic \texttt{fleet-anomalies}. The Kafka key and the field \texttt{vehicle\_key} are both \texttt{manufacturer:serialNumber}, and \texttt{agv\_id} is the serial. Each event carries the window bounds, the model name and version, the score, both thresholds, the class, and up to three channels with their share of the error. QuestDB ingests the topic through the Telegraf bridge and retains it for seven days. The Gold table is the longer record.
+The batch is appended to \texttt{lakehouse.gold.fleet\_anomalies} and written to the topic \texttt{fleet-anomalies}. The Kafka key and the field \texttt{key} are both \texttt{manufacturer:serialNumber}, and \texttt{agv\_id} is the serial. Each event carries the window bounds, the model name and version, the score, both thresholds, the class, and up to three channels with their share of the error. QuestDB ingests the topic through the Telegraf bridge and retains it for seven days. The Gold table is the longer record.
 
-The model is loaded at startup from the registry. The job resolves the version that carries the \texttt{production} alias and downloads the scaler logged in that same run; the network itself is the PyTorch flavor registered for the version. On a poll, by default once a minute, it repeats the lookup and reloads the model and the scaler together when the alias points at a new version. The streaming checkpoint is cleared on start, so a restart follows the live tail of \texttt{fleet-features} instead of replaying the backlog. The Silver table remains the place from which a missed interval can be scored again by a training-style read.
+The model is loaded at startup from the registry. The job resolves the version that carries the \texttt{production} alias and downloads the scaler logged in that same run; the neural network itself is loaded as the native PyTorch model flavour registered for that version. On a poll, by default once a minute, it repeats the lookup and reloads the model and the scaler together when the alias points at a new version. The streaming checkpoint is cleared on start, so a restart follows the live tail of \texttt{fleet-features} instead of replaying the backlog. The Silver table remains the place from which a missed interval can be scored again by a training-style read.
 
 \section{Grafana Implementation}
 \label{sec:grafana_implementation}

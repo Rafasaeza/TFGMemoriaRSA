@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS fleet_anomalies (
   timestamp             TIMESTAMP,
   manufacturer          SYMBOL,
   agv_id                SYMBOL,
-  vehicle_key           SYMBOL,
+  key                   SYMBOL,
   window_start          STRING,
   window_end            STRING,
   model_name            SYMBOL,
