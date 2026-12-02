@@ -269,7 +269,7 @@ The container initialization is governed by health-check and completion dependen
     \item It waits for the \texttt{redpanda} broker to report a healthy cluster status.
     \item It awaits the successful execution of \texttt{redpanda-init}, which creates \texttt{fleet-vda5050-state}, \texttt{fleet-features} and \texttt{fleet-anomalies}, before the jobs are submitted.
     \item It requires \texttt{minio} to be started and the \texttt{createbuckets} utility container to successfully complete bucket initialization (\texttt{lakehouse}).
-    \item It waits until the Iceberg REST catalog (\texttt{iceberg-rest}) is healthy and \texttt{iceberg-catalog-migrate} has finished, so tables created under the earlier catalog are visible before the first commit.
+    \item It waits until the Iceberg REST catalog (\texttt{iceberg-rest}) is healthy before performing the first metadata commits.
 \end{itemize}
 
 Once all dependencies are satisfied, streaming execution is launched using \texttt{spark-submit} in local client mode (\texttt{local[*]}), dynamically resolving the required Kafka integration library (\texttt{spark-sql-kafka-0-10}) and Amazon S3A connector (\texttt{hadoop-aws}).
@@ -328,18 +328,19 @@ Operating under the dual-sink topology, the job appends each scored window to th
 Continuous micro-batch ingestion into the Bronze table (every 5~minutes) and Silver table (every 1~second) writes small Parquet files and generates metadata commits. Over time, this causes the small files problem and metadata bloat. To counteract this without impacting the latency or memory footprint of the active streaming jobs, lakehouse maintenance is decoupled into a dedicated two-stage operational service:
 
 \begin{enumerate}
-    \item \textbf{Smart Observer Daemon (\texttt{maintenance\_watcher.py}):} A lightweight background daemon executed directly under Python~3 without instantiating an Apache Spark session or JVM. At configurable polling intervals (\texttt{MAINTENANCE\_POLL\_INTERVAL}, default 300~seconds), the daemon calls the REST catalog (\texttt{GET /v1/namespaces/\{namespace\}/tables/\{table\}}). The response carries the current metadata document. The daemon counts its snapshots and measures the document size in kilobytes. It does not read \texttt{version-hint.text}, which belonged to the Hadoop catalog. Maintenance is dynamically triggered only when either of two operational thresholds is breached:
+    \item \textbf{Smart Observer Daemon (\texttt{maintenance\_watcher.py}):} A lightweight background daemon executed directly under Python~3 without instantiating an Apache Spark session or JVM. At configurable polling intervals (\texttt{MAINTENANCE\_POLL\_INTERVAL}, default 600~seconds, matching ten minutes), the daemon calls the REST catalog (\texttt{GET /v1/namespaces/\{namespace\}/tables/\{table\}}). The response carries the current metadata document. The daemon counts its snapshots and measures the document size in kilobytes. Maintenance is dynamically triggered only when either of two operational thresholds is breached:
     \begin{itemize}
         \item Monitored table snapshots $\ge$ \texttt{MAINTENANCE\_SNAPSHOT\_THRESHOLD} (default: 600 snapshots).
         \item Metadata descriptor size $\ge$ \texttt{MAINTENANCE\_SIZE\_THRESHOLD\_KB} (default: 500~KB).
     \end{itemize}
     This threshold-based observer approach avoids spinning up heavy Spark processes when tables are within optimal parameters, conserving cluster CPU and RAM.
 
-    \item \textbf{Isolated Compaction Execution (\texttt{maintenance.py}):} When a threshold is exceeded, the watcher launches \texttt{maintenance.py} as an isolated \texttt{spark-submit} subprocess. Subprocess isolation guarantees that the JVM is completely terminated and its memory reclaimed by the operating system upon completion. The Spark job connects to the same REST catalog and sequentially executes three table maintenance procedures via Spark SQL:
+    \item \textbf{Isolated Compaction Execution (\texttt{maintenance.py}):} When a threshold is exceeded, the watcher launches \texttt{maintenance.py} as an isolated \texttt{spark-submit} subprocess. Subprocess isolation guarantees that the JVM is completely terminated and its memory reclaimed by the operating system upon completion. The Spark job connects to the same REST catalog and sequentially executes four table maintenance procedures via Spark SQL:
     \begin{itemize}
-        \item \texttt{CALL lakehouse.system.rewrite\_data\_files}: Rewrites and consolidates small micro-batch Parquet files into standardized 64~MiB target files (\texttt{target-file-size-bytes = 67108864}), significantly reducing file count and metadata pointers.
-        \item \texttt{CALL lakehouse.system.rewrite\_manifests}: Reorganizes and defragments the manifest files to accelerate partition pruning during query planning.
-        \item \texttt{CALL lakehouse.system.expire\_snapshots}: Purges obsolete snapshot entries and deletes unreferenced historical Parquet files superseded by compaction (\texttt{retain\_last = 2}, \texttt{older\_than = CURRENT\_TIMESTAMP}), bounding object storage volume while keeping the active snapshot dataset completely intact.
+        \item \texttt{CALL lakehouse.system.expire\_snapshots}: Purges obsolete snapshot entries older than the invocation timestamp (\texttt{retain\_last = 2}), pruning historical commit metadata prior to data rewriting.
+        \item \texttt{CALL lakehouse.system.remove\_orphan\_files}: Deletes unreferenced files from object storage older than a 24-hour safety threshold.
+        \item \texttt{CALL lakehouse.system.rewrite\_manifests}: Reorganizes and defragments manifest files to optimize metadata layout and accelerate partition pruning during query planning.
+        \item \texttt{CALL lakehouse.system.rewrite\_data\_files}: Rewrites and consolidates small micro-batch Parquet files into standardized 64~MiB target files (\texttt{target-file-size-bytes = 67108864}), applying configured sort orders and concluding with a second snapshot expiration pass to release the superseded small files.
     \end{itemize}
 \end{enumerate}
 

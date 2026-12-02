@@ -333,7 +333,7 @@ To prevent performance degradation without burdening the real-time ingestion pat
     \item \textbf{Manifest Optimization:} Re-indexing and defragmenting Iceberg manifest files and manifest lists to accelerate file pruning during query planning.
     \item \textbf{Snapshot and Metadata Expiration:} Purging historical snapshot metadata and unreferenced orphaned Parquet data files that have been superseded by compacted files, bounding storage growth and metadata parsing overhead.
 \end{enumerate}
-Crucially, the maintenance process is triggered on demand through automated metadata inspection rather than arbitrary execution schedules, optimizing compute resource utilization in resource-constrained edge deployments.
+To prevent unnecessary resource overhead, this maintenance process is automated via a dedicated daemon that periodically inspects table metadata, triggering execution only when predefined operational thresholds---specifically, the metadata file size or the maximum count of accumulated snapshots---are reached.
 
 \section{Operational Store: QuestDB}
 \label{subsec:arch_questdb}
