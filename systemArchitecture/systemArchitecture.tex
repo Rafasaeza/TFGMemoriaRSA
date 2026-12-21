@@ -4,39 +4,65 @@
 
 \section{Introduction}
 
-In this chapter, we delve deeper into the system architecture design.
-As illustrated in Figure \ref{fig:e2e-architecture}, the proposed solution is structured into distinct, modular tiers, forming an End-to-End Streaming Architecture.
+This chapter describes the architecture of the platform as six modules. Figure~\ref{fig:e2e-architecture} shows those modules and the connections between them. A dashed arrow joins two modules that exchange data. The later figures name the streams on those connections.
 
-The system relies on the following core layers:
 \begin{itemize}
-    \item \textbf{Source Systems Layer:} This tier acts as the primary origin of truth.
-    For the scope of this study, it comprises a high-performance simulation environment that generates all necessary operational and physical telemetry variables for subsequent analytics.
-    In a prospective industrial deployment, this layer can be seamlessly extended to incorporate physical, production-grade autonomous mobile robots.
-
-    \item \textbf{Broker MQTT Layer:} Serving as the initial edge gateway, this layer receives live telemetry payloads published directly by the source systems.
-    While future iterations of the architecture might bypass this boundary—routing data directly through the central event streaming bus—deploying an independent MQTT broker establishes a robust and lightweight communication bridge tailored for IoT edge devices and complies with the requirements of the VDA5050 protocol.
-
-    \item \textbf{Event Streaming Layer:} Functioning as the central nervous system of the application, this layer acts as a distributed event bus.
-    It decouples the data emitters from the compute engines, guaranteeing reliable, low-latency message buffering and high-throughput streaming across the pipeline.
-
-    \item \textbf{Stream \& Processing Layer:} Dedicated to continuous stream processing, this layer performs real-time computations and data transformation.
-    It is architected to efficiently handle and process massive volumes of high-frequency data streams.
-
-    \item \textbf{Data Lakehouse Layer:} Operating as the persistence backbone, this layer stores the historical telemetry required for downstream machine learning analytics.
-    By adopting a Data Lakehouse paradigm, the system combines cost-effective object storage with DBMS-like ACID transactions.
-    Furthermore, it implements the \textit{Medallion Architecture} (Bronze, Silver, and Gold tiers), preserving raw immutable ingestion data to ensure full reprocessing flexibility over time.
-
-    \item \textbf{Machine Learning Layer:} This analytical module fulfills the primary objective of the research: real-time anomaly detection through advanced machine learning models consuming refined features from the data lakehouse.
-
-    \item \textbf{Observability Layer:} Once operational metrics and diagnostic outputs are consolidated in the Gold layer, this tier presents actionable insights to operators through comprehensive visualization dashboards, enabling real-time monitoring of system health and robot anomalies.
+    \item \textbf{Factory.} The simulated fleet publishes its VDA~5050 state, and Node-RED sends the orders that keep that fleet at work. In a later deployment the same module can be a physical fleet, provided the vehicles keep that contract.
+    \item \textbf{Ingestion.} Mosquitto receives the state. Telegraf carries it onto Redpanda, because the vehicles remain on MQTT and the rest of the platform reads a Kafka-compatible log.
+    \item \textbf{Processing.} Spark turns the state into features, stores the history in Iceberg, and publishes the curated rows. The inference job scores those live features. Telegraf also writes a short operational copy into QuestDB.
+    \item \textbf{AI.} Training reads the stored features and publishes a model to MLflow.
+    \item \textbf{Fault review.} The review service reads the scores, groups the episodes, and records the label confirmed on the digital twin.
+    \item \textbf{Visualisation.} Grafana draws the recent traces from QuestDB. The digital twin draws the plant from MQTT and shows the episodes that fault review has grouped.
 \end{itemize}
 
-These layers carry the telemetry. Section~\ref{sec:arch_utilities} describes a separate group of utilities added so that the simulated fleet can be exercised as a factory and so that the platform can be opened from one page. They support development and demonstration. They are not a stage of the pipeline.
+Each later section opens one of those modules. Figure~\ref{fig:streaming-integration-architecture} is the ingestion path. Figure~\ref{fig:spark-streaming-pipeline} is the Spark path into Iceberg. Figure~\ref{fig:ml-subsystem-architecture} is detection. Figure~\ref{fig:fault-review-architecture} is classification after a review. Figure~\ref{fig:fault-review-labeling-flow} is what one confirmation reads. Figure~\ref{fig:grafana-architecture} is the dashboard path. Figure~\ref{fig:digital-twin-architecture} is the plant page. Section~\ref{sec:arch_digital_twin} describes the page from which an episode is classified and the other interfaces are opened. Section~\ref{sec:arch_factory} describes the Node-RED process that keeps the simulated plant running. The path from a vehicle to a score does not depend on those pages being open.
 
-\begin{figure}[ht]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=.85\linewidth]{TFGArquitectura.drawio.png}
-  \caption{High-level conceptual architecture of the end-to-end anomaly detection platform.}
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}[font=\footnotesize]
+    \begin{umlpackage}[x=0, y=0, name=factory]{Factory}
+      \umlbasiccomponent[x=0, y=0, name=sim, width=8.2em]{Simulator}
+      \umlbasiccomponent[x=0, y=-2.15, name=nodered, width=8.2em]{Node-RED}
+    \end{umlpackage}
+    \begin{umlpackage}[x=7.4, y=0, name=ingest]{Ingestion}
+      \umlbasiccomponent[x=0, y=0, name=mqtt, width=8.2em]{Mosquitto}
+      \umlbasiccomponent[x=0, y=-2.15, name=telegraf, width=8.2em]{Telegraf}
+      \umlbasiccomponent[x=0, y=-4.3, name=redpanda, width=8.2em]{Redpanda}
+    \end{umlpackage}
+    \begin{umlpackage}[x=15.2, y=0, name=process]{Processing}
+      \umlbasiccomponent[x=0, y=0, name=spark, width=8.2em]{Spark}
+      \umlbasiccomponent[x=0, y=-2.15, name=iceberg, width=8.2em]{Iceberg}
+      \umlbasiccomponent[x=0, y=-4.3, name=questdb, width=8.2em]{QuestDB}
+    \end{umlpackage}
+    \begin{umlpackage}[x=0, y=-9.2, name=ai]{AI}
+      \umlbasiccomponent[x=0, y=0, name=train, width=8.2em]{Training}
+      \umlbasiccomponent[x=0, y=-2.15, name=mlflow, width=8.2em]{MLflow}
+    \end{umlpackage}
+    \begin{umlpackage}[x=7.4, y=-9.2, name=reviewmod]{Fault review}
+      \umlbasiccomponent[x=0, y=0, name=review, width=8.2em]{Fault review}
+      \umlbasiccomponent[x=0, y=-2.15, name=sqlite, width=8.2em]{SQLite}
+    \end{umlpackage}
+    \begin{umlpackage}[x=15.2, y=-9.2, name=visual]{Visualisation}
+      \umlbasiccomponent[x=0, y=0, name=grafana, width=8.2em]{Grafana}
+      \umlbasiccomponent[x=0, y=-2.15, name=twin, width=8.2em]{Digital twin}
+    \end{umlpackage}
+    \draw[tikzuml dependency style] (factory.east) -- (factory.east -| ingest.west);
+    \draw[dashed, {Straight Barb[scale=3.5,angle'=55]}-{Straight Barb[scale=3.5,angle'=55]}] (ingest.east) -- (process.west);
+    \draw[tikzuml dependency style] (ingest.south) -- (ingest.south |- reviewmod.north);
+    \draw[tikzuml dependency style] (process.south) -- (process.south |- visual.north);
+    \draw[dashed, {Straight Barb[scale=3.5,angle'=55]}-{Straight Barb[scale=3.5,angle'=55]}] (reviewmod.east) -- (reviewmod.east -| visual.west);
+    \draw[tikzuml dependency style] (reviewmod.west) -- (reviewmod.west -| ai.east);
+    \coordinate (ai-lane) at ([yshift=8mm]ai.north);
+    \coordinate (process-gate) at ([xshift=-8mm, yshift=-11mm]process.west);
+    \draw[dashed, {Straight Barb[scale=3.5,angle'=55]}-{Straight Barb[scale=3.5,angle'=55]}] (ai.north) -- (ai-lane) -- (process-gate |- ai-lane) -- (process-gate) -- ([yshift=-11mm]process.west);
+    \coordinate (plant-start) at ([xshift=12mm]ingest.south);
+    \coordinate (plant-drop) at ([xshift=12mm, yshift=-0.7cm]ingest.south);
+    \coordinate (plant-end) at ([xshift=10mm]visual.north);
+    \draw[tikzuml dependency style] (plant-start) -- (plant-drop) -- (plant-drop -| plant-end) -- (plant-end);
+  \end{tikzpicture}%
+  }
+  \caption{UML component view of the six modules. An arrow joins two modules that exchange data. A double arrow marks a connection used in both directions. The later figures name the streams.}
   \label{fig:e2e-architecture}
 \end{figure}
 
@@ -46,9 +72,9 @@ These layers carry the telemetry. Section~\ref{sec:arch_utilities} describes a s
 
 In addition to the component-specific design decisions presented in the following sections, several cross-cutting architectural principles were established to guide the development of the entire platform.
 
-\subsection{Containerized Microservice Architecture}
+\subsection{Containerised Microservice Architecture}
 
-The complete platform was designed following a containerized microservice approach.
+The complete platform was designed following a containerised microservice approach.
 Each functional layer of the architecture is deployed as an independent Docker container, including the source systems, messaging infrastructure, stream processing services, data storage components, and machine learning modules.
 
 This modular design provides several advantages.
@@ -59,7 +85,7 @@ Consequently, the architecture is centered on well-defined interfaces rather tha
 
 \subsection{Interface-Oriented Design}
 
-To maximize interoperability and future extensibility, communication between architectural layers is performed through standardized interfaces and message formats.
+To maximise interoperability and future extensibility, communication between architectural layers is performed through standardised interfaces and message formats.
 This design principle ensures that a component can be replaced without requiring major modifications in the remaining layers.
 For example, the simulated AGV fleet used during development could be replaced by a real fleet management system, while preserving the same MQTT and VDA 5050 communication contracts.
 As a result, the architecture remains independent of specific hardware vendors or software providers.
@@ -83,21 +109,21 @@ In contrast, model inference is integrated directly into the Apache Spark stream
 Once a model has been trained and validated, the promoted version is published through the model registry described in Section~\ref{sec:arch_ml} and loaded by the stream processing layer, so predictions are produced as new AGV telemetry events arrive.
 This design avoids the latency associated with external prediction services and keeps inference on the same event bus as the rest of the platform.
 
-The separation of training and inference responsibilities allows each workload to be optimized independently.
-Training processes prioritize model accuracy and experimentation capabilities, whereas inference processes prioritize low latency, scalability, and operational reliability.
+The separation of training and inference responsibilities allows each workload to be optimised independently.
+Training processes prioritise model accuracy and experimentation capabilities, whereas inference processes prioritise low latency, scalability, and operational reliability.
 A newly trained model reaches the stream by promotion in the registry, without modifying the ingestion or feature pipelines.
 
 \subsection{Operational and Analytical Stores}
 \label{subsec:bifurcated-storage}
 
-The platform keeps two copies of the telemetry, because a dashboard and a training scan do not want the same store. The operational copy is a time-series table queried by SQL over a short recent window, so an operator can see the fleet while it moves. The analytical copy is the lakehouse: append-only Parquet on object storage, in the Bronze, Silver and Gold tables, and it is what a training run scans. A heavy scan of the historical tables therefore does not run against the database that is drawing the boards, and a board refresh does not list the lakehouse. The engine of the operational copy is QuestDB, for the reasons in Section~\ref{subsec:arch_questdb}.
+The platform keeps two copies of the telemetry, because a dashboard and a training scan do not want the same store. The operational copy is a time-series table queried by SQL over a short recent window, so an operator can see the fleet while it moves. The analytical copy is the lakehouse: append-only Parquet on object storage, in the Bronze, Silver and Gold tables, and it is what a training run scans. A heavy scan of the historical tables therefore does not run against the database that is drawing the boards, and a board refresh does not list the lakehouse.
 
 \section{Source Systems Layer}
 \label{sec:arch_source_systems}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:source_system_simulation}.}
 
 In designing the data ingestion pipeline, a preliminary study was conducted to determine the optimal source of truth for the system.
-At first, the possibility of utilizing a physical Autonomous Mobile Robot (AMR) in real time was evaluated.
+At first, the possibility of utilising a physical Autonomous Mobile Robot (AMR) in real time was evaluated.
 However, this approach was discarded for the training phase due to two primary constraints: first, only a single real unit was available, which is insufficient to represent a fleet-scale source system; second, the physical hardware lacked the specific internal telemetry sensors required for comprehensive anomaly detection analytics.
 
 As a second approach, a search was conducted for publicly available industrial datasets containing multi-variable telemetry from AGVs and AMRs.
@@ -107,13 +133,13 @@ Given the limitations of both physical deployments and existing public datasets,
 Since the chosen simulation environment, built upon the open-source repository \texttt{bekirbostanci/vda5050\_vehicle\_simulator} \cite{bostanciVda5050}, did not natively incorporate deep physical powertrain dynamics, it was adapted to model core electromechanical and thermal variables. The chassis is simulated as a differential drive. Section~\ref{sec:physical_modeling} states the motion law and the way it loads the motor.
 To ensure seamless integration with downstream data consumers, the messages published by the simulated robots strictly adhere to the \textbf{VDA 5050} \cite{vda5050standard} interoperability standard, extended to include custom telemetry payloads.
 
-The simulator replaces the physical robots as the source of telemetry. For a context closer to plant operation, the same simulator, which can run several AGVs at once, is also used to reproduce a production process. Section~\ref{sec:arch_utilities} describes that process and the tools that keep it running and visible.
+The simulator replaces the physical robots as the source of telemetry. For a context closer to plant operation, the same simulator, which can run several AGVs at once, is also used to reproduce a production process. Section~\ref{sec:arch_factory} describes that process.
 
 \section{MQTT Broker Layer}
 \label{sec:arch_mqtt}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:mqtt_broker_implementation}.}
 
-An MQTT broker was required in order to connect the robots to the system, because VDA~5050 establishes MQTT as the communication layer with the vehicle. The same broker was required in order to reproduce the production process described in Section~\ref{subsec:arch_factory_orchestrator}. That process sends orders to the vehicles, and both Node-RED and the digital twin (Section~\ref{subsec:arch_digital_twin}) use the broker for the messages of the simulated factory. The layer is therefore required both to read the vehicles and to send orders to them.
+An MQTT broker was required in order to connect the robots to the system, because VDA~5050 establishes MQTT as the communication layer with the vehicle. The same broker was required in order to reproduce the production process described in Section~\ref{sec:arch_factory}. That process sends orders to the vehicles, and both Node-RED and the digital twin (Section~\ref{sec:arch_digital_twin}) use the broker for the messages of the simulated factory. The layer is therefore required both to read the vehicles and to send orders to them.
 
 A study of the available brokers led to Eclipse Mosquitto. It was judged the most suitable option because it is open source, small enough to run as one container, and already widely used for industrial telemetry. The link from this service to the central event bus, Redpanda, is provided by Telegraf, as described in Section~\ref{subsec:arch_mqtt_ingestion}.
 
@@ -128,7 +154,7 @@ MQTT is the way the platform reaches a vehicle, because VDA~5050 establishes it 
 Three topics keep the raw state, the curated features and the scores apart, so each reader takes only the stream it needs. Table~\ref{tab:kafka-topic-design} names each topic, the key that chooses its partition, who writes it and who reads it.
 
 %%% TODO(retention): anadir columna "Retention policy" cuando se decidan los valores por topico.
-\begin{table}[htbp]
+\begin{table}[H]
 \centering
 \footnotesize
 \caption{Kafka topic design, data flow, and partitioning key.}
@@ -151,7 +177,7 @@ Three topics keep the raw state, the curated features and the scores apart, so e
 
 fleet-vda5050-\allowbreak state &
 manufacturer\newline serialNumber &
-Reflects the standardized VDA 5050 state messages generated by automated guided vehicles (AGVs) \cite{vda5050standard}. &
+Reflects the standardised VDA 5050 state messages generated by automated guided vehicles (AGVs) \cite{vda5050standard}. &
 Raw telemetry and operational state messages contained in the VDA 5050 payload. &
 Telegraf, from the MQTT state topic. &
 Apache Spark Structured Streaming. \\
@@ -185,15 +211,34 @@ The three topics use the same partition key, \texttt{manufacturer:serialNumber},
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:stream_integration_implementation}.}
 
 A critical requirement of the event-driven architecture is ensuring clean separation of concerns across the ingestion, streaming, storage, and processing tiers.
-Rather than tightly coupling producers and consumers to the central streaming bus, the integration topology relies on standardized connectors and specialized bridges.
+Rather than tightly coupling producers and consumers to the central streaming bus, the integration topology relies on standardised connectors and specialised bridges.
 This approach isolates protocol adaptations to the respective system boundaries.
 
-Figure~\ref{fig:streaming-integration-architecture} shows that path. Telegraf stands between the MQTT broker and Redpanda, and between Redpanda and QuestDB. Spark is attached to the broker in both directions, because it reads the state topic and publishes the curated rows and the scores.
+Figure~\ref{fig:streaming-integration-architecture} shows that path. Telegraf stands between the MQTT broker and Redpanda, and between Redpanda and QuestDB. Spark is attached to the broker in both directions, because it reads the state topic and publishes the curated rows and the scores. Fault review is a further reader of the score topic.
 
-\begin{figure}[ht]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=.90\linewidth]{streaming-integration-architecture.drawio.png}
-  \caption{Telegraf between the MQTT broker, Redpanda and QuestDB. Spark reads and writes the broker.}
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}[font=\footnotesize]
+    \umlbasiccomponent[x=0, y=1.6, name=sim, width=8.5em]{Simulator}
+    \umlbasiccomponent[x=0, y=-1.6, name=nodered, width=8.5em]{Node-RED}
+    \umlbasiccomponent[x=4.6, y=0, name=mqtt, width=8.5em]{Mosquitto}
+    \umlbasiccomponent[x=9.0, y=0, name=telegraf, width=8.5em]{Telegraf}
+    \umlbasiccomponent[x=13.6, y=0, name=redpanda, width=9.5em]{Redpanda}
+    \umlbasiccomponent[x=18.4, y=1.6, name=spark, width=8.5em]{Spark}
+    \umlbasiccomponent[x=9.0, y=-3.4, name=questdb, width=8.5em]{QuestDB}
+    \umlbasiccomponent[x=18.4, y=-1.8, name=review, width=9.5em]{Fault review}
+    \umldep[arg=state]{sim}{mqtt}
+    \umldep[arg=orders]{nodered}{mqtt}
+    \umldep[arg=state]{mqtt}{telegraf}
+    \umldep[arg=state]{telegraf}{redpanda}
+    \umldep[arg=ILP]{telegraf}{questdb}
+    \umldep[arg=state]{redpanda}{spark}
+    \umlHVdep[arg={features, scores}]{spark}{redpanda}
+    \umldep[arg=anomalies]{redpanda}{review}
+  \end{tikzpicture}%
+  }
+  \caption{UML component view of ingestion. Telegraf carries the MQTT state onto Redpanda and writes the published features and scores into QuestDB. Spark reads the state and publishes the curated rows and the scores. Fault review reads the scores.}
   \label{fig:streaming-integration-architecture}
 \end{figure}
 
@@ -212,22 +257,14 @@ The topics that enter QuestDB are \texttt{fleet-features} and \texttt{fleet-anom
 
 \subsection{Event Streaming to Analytical Processing Connectivity}
 
-An architectural evaluation was conducted to determine how to interface the central event streaming bus (Redpanda) with the analytical engine (\textbf{Apache Spark}) for downstream anomaly detection workloads.
-
-Specifically, it was assessed whether an intermediate connector service or an external data-staging layer was required to bridge both systems.
-It was decided to connect Apache Spark directly to Redpanda by leveraging Spark's built-in, native Kafka streaming support.
-
-Because Apache Spark incorporates first-class Kafka protocol consumer capabilities out of the box, deploying a dedicated connector service or third-party middleware was deemed unnecessary.
-This decision significantly simplifies the deployment topology, reduces the overall component footprint, and eliminates architectural redundancy, allowing analytical workloads to consume raw telemetry streams directly from the message bus with minimal latency.
+A connector was not required between Redpanda and Spark, because Spark already provides the Kafka client that reads the bus.
 
 \section{Stream \& Processing Layer: Apache Spark}
 \label{sec:spark-stream-processing}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:spark-implementation}.}
 
 In defining the computational backbone for telemetry transformation, analytical feature engineering, and scalable inference, an architectural decision was made regarding the stream processing engine.
-\textbf{Apache Spark}, utilizing its \textbf{Structured Streaming} framework, was selected as the central engine for this layer.
-
-In accordance with the scope of this chapter, this section outlines the architectural design decisions, component responsibilities, and data contracts that govern the stream processing tier, whereas the implementation is addressed in (Chapter~\ref{chap:system_implementation}).
+\textbf{Apache Spark}, utilising its \textbf{Structured Streaming} framework, was selected as the central engine for this layer.
 
 While distributed event logs like Redpanda provide durable message buffering, they lack high-level compute primitives for complex multi-stage data processing and distributed machine learning inference.
 Apache Spark was selected based on the following architectural design principles:
@@ -242,29 +279,52 @@ Apache Spark was selected based on the following architectural design principles
     Under this design decision, Spark concurrently commits processed records to historical Iceberg tables for long-term analytics while republishing the transformed events back into dedicated Redpanda topics for low-latency downstream consumption.
 \end{itemize}
 
-From an architectural perspective, the trade-off between continuous, single-event streaming (as offered by engines such as Apache Flink or Kafka Streams) and the micro-batch execution model was evaluated.
-While single-event engines achieve marginally lower nominal latencies, the micro-batch approach was selected because the sub-second latency provided by Spark Structured Streaming fully satisfies the temporal requirements of AGV telemetry (sampling between 1~Hz and 10~Hz).
-Furthermore, micro-batching significantly simplifies transaction coordination, commit atomicity, and file compaction when interfacing with lakehouse table formats, offering a more balanced architectural trade-off for this platform.
-
 \subsection{Medallion Processing Pipeline and Job Topology}
 
 To avoid monolithic processing architectures and enforce strict separation of concerns across data maturity levels, the stream processing tier is decomposed into three decoupled streaming stages following the \textbf{Medallion Architecture} pattern (Bronze, Silver, and Gold tiers).
 Each stage is architecturally designed around distinct operational contracts, input/output interfaces, and analytical responsibilities:
 
 \begin{enumerate}
-    \item \textbf{Job 1: Fleet VDA5050 State Writer (Raw to Bronze Persistence)} The telemetry generated by AGVs constitutes a continuous stream of operational data. While this stream is suitable for real-time communication between system components, it cannot be considered a reliable long-term source for analytics, auditing, or machine learning workloads. Messages stored only in Kafka are inherently transient and depend on retention policies, making them unsuitable as the primary source for historical analysis. Consequently, a persistent storage layer is required to preserve the complete history of vehicle telemetry. The table is the registry of that raw message, not the source from which the detector is trained. The model reads the Silver row, which keeps the channels selected for it. State-change deduplication during ingestion was considered as a way to reduce storage requirements. However, due to the continuous variation of sensor readings and the stochastic noise introduced by the simulator, consecutive messages rarely contain identical payloads, so the saving would be small and the check would add processing. The Bronze layer therefore stores every incoming VDA~5050 message without modification, filtering, or feature extraction. The \texttt{fleet\_vda5050\_state\_writer} job persists the complete stream from the \texttt{fleet-vda5050-state} topic into an Apache Iceberg table. A field left out of the first Silver selection remains inside that document, so a later feature list can read it back from this table instead of repeating the capture. Had motor current been omitted from \texttt{fleet\_features}, its value would still be in the Bronze payload and could be extracted into a new feature row.
+    \item \textbf{Job 1: Fleet VDA 5050 State Writer (Raw to Bronze Persistence)} The telemetry generated by AGVs constitutes a continuous stream of operational data. While this stream is suitable for real-time communication between system components, it cannot be considered a reliable long-term source for analytics, auditing, or machine learning workloads. Messages stored only in Kafka are inherently transient and depend on retention policies, making them unsuitable as the primary source for historical analysis. Consequently, a persistent storage layer is required to preserve the complete history of vehicle telemetry. The table is the registry of that raw message, not the source from which the detector is trained. The model reads the Silver row, which keeps the channels selected for it. State-change deduplication during ingestion was considered as a way to reduce storage requirements. However, due to the continuous variation of sensor readings and the stochastic noise introduced by the simulator, consecutive messages rarely contain identical payloads, so the saving would be small and the check would add processing. The Bronze layer therefore stores every incoming VDA~5050 message without modification, filtering, or feature extraction. The \texttt{fleet\_vda5050\_state\_writer} job persists the complete stream from the \texttt{fleet-vda5050-state} topic into an Apache Iceberg table. A field left out of the first Silver selection remains inside that document, so a later feature list can read it back from this table instead of repeating the capture. Had motor current been omitted from \texttt{fleet\_features}, its value would still be in the Bronze payload and could be extracted into a new feature row.
 
-    \item \textbf{Job 2: Bronze to Silver (Feature Extraction and Kinematic Aggregations)} Although the Bronze layer preserves the original telemetry stream, the VDA5050 message format is primarily designed for interoperability between fleet management systems and AGVs rather than analytical processing. As a consequence, messages contain nested structures and arrays that introduce unnecessary complexity for querying, statistical analysis, and machine learning workflows. To decouple the operational representation of telemetry from analytical requirements, a dedicated Silver layer was introduced. The objective of this layer is to expose a clean, structured, and domain-oriented representation of the information that can be consumed consistently by data analytics and machine learning components. The transformations performed in this stage are described below. \paragraph{Flattening} The first design decision concerns the representation of telemetry data. Directly exposing nested VDA5050 messages to downstream consumers would require every analytical component to repeatedly navigate hierarchical structures. Such an approach would increase implementation complexity and reduce interoperability between processing modules. To address this issue, a flattening process converts the original hierarchical message into a tabular schema. This representation is more suitable for Apache Spark processing, Apache Iceberg storage, and future machine learning pipelines while preserving the semantic meaning of the original telemetry data. \paragraph{Feature Selection} A second design objective consists of identifying which information is genuinely relevant for anomaly detection. The original VDA5050 messages contain numerous operational fields related to order execution, navigation state, and protocol management. However, the anomaly detection use case considered in this work focuses on identifying abnormal physical behaviour of AGVs through their telemetry measurements. For this reason, the selected features prioritise vehicle kinematics, battery indicators, motor telemetry, and safety-related signals while excluding protocol-oriented information that does not contribute to the detection of physical anomalies. The selected Silver-layer schema is composed of the following attributes: \begin{itemize} \item \texttt{timestamp}: Event timestamp used for temporal ordering and sequence reconstruction. \item \texttt{manufacturer}: AGV manufacturer identifier. \item \texttt{agv\_id}: Unique AGV identifier. \item \texttt{key}: Composite vehicle identity and Kafka record key, formatted as \texttt{manufacturer:serialNumber}. \item \texttt{header\_id}: Sequence identifier of the originating VDA~5050 state message. \item \texttt{map\_id}: Identifier of the operational environment. \item \texttt{pos\_x}, \texttt{pos\_y}: Vehicle position coordinates. \item \texttt{vx}, \texttt{omega}: Forward speed and yaw rate. Lateral velocity is not a stored column. \item \texttt{driving}: Vehicle motion state. \item \texttt{battery\_charge}: Remaining battery charge level. \item \texttt{battery\_health}: Battery health indicator. \item \texttt{battery\_voltage}: Battery voltage measurement. \item \texttt{battery\_current}: Battery current measurement. \item \texttt{battery\_temperature}: Battery temperature measurement. \item \texttt{charging}: Battery charging state. \item \texttt{motor\_current}: Motor current consumption. \item \texttt{motor\_voltage}: Motor voltage measurement. \item \texttt{motor\_temperature}: Motor temperature measurement. \item \texttt{motor\_speed\_rad\_s}: Motor rotational speed. \item \texttt{motor\_torque\_nm}: Motor torque. \item \texttt{motor\_power\_w}: Motor power consumption. \item \texttt{back\_emf\_v}: Back electromotive force voltage. \item \texttt{vibration\_rms}: Housing vibration RMS in mm/s. \item \texttt{fault\_active}: Active fault indicator. \end{itemize} The resulting Silver-layer schema establishes a common analytical representation of AGV telemetry data. This dataset serves as the foundation for subsequent machine learning processes, providing a consistent and domain-oriented view of the physical state of the vehicles while remaining independent of the original VDA5050 message structure.
+    \item \textbf{Job 2: Bronze to Silver (Feature Extraction and Kinematic Aggregations)} Although the Bronze layer preserves the original telemetry stream, the VDA 5050 message format is primarily designed for interoperability between fleet management systems and AGVs rather than analytical processing. As a consequence, messages contain nested structures and arrays that introduce unnecessary complexity for querying, statistical analysis, and machine learning workflows. To decouple the operational representation of telemetry from analytical requirements, a dedicated Silver layer was introduced. The objective of this layer is to expose a clean, structured, and domain-oriented representation of the information that can be consumed consistently by data analytics and machine learning components. The transformations performed in this stage are described below. \paragraph{Flattening} The first design decision concerns the representation of telemetry data. Directly exposing nested VDA 5050 messages to downstream consumers would require every analytical component to repeatedly navigate hierarchical structures. Such an approach would increase implementation complexity and reduce interoperability between processing modules. To address this issue, a flattening process converts the original hierarchical message into a tabular schema. This representation is more suitable for Apache Spark processing, Apache Iceberg storage, and machine learning pipelines while preserving the semantic meaning of the original telemetry data. \paragraph{Feature Selection} A second design objective consists of identifying which information is genuinely relevant for anomaly detection. The original VDA 5050 messages contain numerous operational fields related to order execution, navigation state, and protocol management. However, the anomaly detection use case considered in this work focuses on identifying abnormal physical behaviour of AGVs through their telemetry measurements. For this reason, the selected features prioritise vehicle kinematics, battery indicators, motor telemetry, and safety-related signals while excluding protocol-oriented information that does not contribute to the detection of physical anomalies. The selected Silver-layer schema is composed of the following attributes: \begin{itemize} \item \texttt{timestamp}: Event timestamp used for temporal ordering and sequence reconstruction. \item \texttt{manufacturer}: AGV manufacturer identifier. \item \texttt{agv\_id}: Unique AGV identifier. \item \texttt{key}: Composite vehicle identity and Kafka record key, formatted as \texttt{manufacturer:serialNumber}. \item \texttt{header\_id}: Sequence identifier of the originating VDA~5050 state message. \item \texttt{map\_id}: Identifier of the operational environment. \item \texttt{pos\_x}, \texttt{pos\_y}: Vehicle position coordinates. \item \texttt{vx}, \texttt{omega}: Forward speed and yaw rate. Lateral velocity is not a stored column. \item \texttt{driving}: Vehicle motion state. \item \texttt{battery\_charge}: Remaining battery charge level. \item \texttt{battery\_health}: Battery health indicator. \item \texttt{battery\_voltage}: Battery voltage measurement. \item \texttt{battery\_current}: Battery current measurement. \item \texttt{battery\_temperature}: Battery temperature measurement. \item \texttt{charging}: Battery charging state. \item \texttt{motor\_current}: Motor current consumption. \item \texttt{motor\_voltage}: Motor voltage measurement. \item \texttt{motor\_temperature}: Motor temperature measurement. \item \texttt{motor\_speed\_rad\_s}: Motor rotational speed. \item \texttt{motor\_torque\_nm}: Motor torque. \item \texttt{motor\_power\_w}: Motor power consumption. \item \texttt{back\_emf\_v}: Back electromotive force voltage. \item \texttt{vibration\_rms}: Housing vibration RMS in mm/s. \item \texttt{fault\_active}: Active fault indicator. \end{itemize} The resulting Silver-layer schema establishes a common analytical representation of AGV telemetry data. This dataset serves as the foundation for subsequent machine learning processes, providing a consistent and domain-oriented view of the physical state of the vehicles while remaining independent of the original VDA 5050 message structure.
     \item \textbf{Job 3: Real-Time Anomaly Inference.}
     The third stage consumes the curated stream published by the Silver job and publishes anomaly scores back onto the bus. The decisions that place this analysis on the live topic, rather than on a later scan of the lakehouse, are given in Section~\ref{subsec:arch_ml_inference}.
 \end{enumerate}
 
-Figure~\ref{fig:spark-streaming-pipeline} illustrates the end-to-end data flow across the three Spark streaming jobs, detailing the interaction with Redpanda topics and S3 Iceberg tables.
+Figure~\ref{fig:spark-streaming-pipeline} shows the three Spark jobs, the topics they read and publish, and the Iceberg tables they append. Each job writes its Parquet files to MinIO and commits the snapshot through the Iceberg REST catalogue.
 
-\begin{figure}[htbp]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=0.95\linewidth]{spark-streaming-pipeline.drawio.png}
-  \caption{Data pipeline of the multi-stage Spark Structured Streaming architecture, showing dual-sink persistence to Redpanda topics and S3 Iceberg tables.}
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}[font=\footnotesize]
+    \begin{umlpackage}[x=0, y=0, name=redpanda]{Redpanda}
+      \umlbasiccomponent[x=0, y=0, name=tstate, width=13em]{fleet-vda5050-state}
+      \umlbasiccomponent[x=0, y=-3.0, name=tfeat, width=13em]{fleet-features}
+      \umlbasiccomponent[x=0, y=-6.0, name=tanom, width=13em]{fleet-anomalies}
+    \end{umlpackage}
+    \begin{umlpackage}[x=7.6, y=0, name=spark]{Spark}
+      \umlbasiccomponent[x=0, y=0, name=bronze, width=10em]{Bronze job}
+      \umlbasiccomponent[x=0, y=-3.0, name=silver, width=10em]{Silver job}
+      \umlbasiccomponent[x=0, y=-6.0, name=gold, width=10em]{Inference job}
+    \end{umlpackage}
+    \begin{umlpackage}[x=14.6, y=0, name=iceberg]{Iceberg}
+      \umlbasiccomponent[x=0, y=0, name=icebronze, width=11em]{Bronze table}
+      \umlbasiccomponent[x=0, y=-3.0, name=icesilver, width=11em]{Silver table}
+      \umlbasiccomponent[x=0, y=-6.0, name=icegold, width=11em]{Gold table}
+    \end{umlpackage}
+    \umlnote[x=14.6, y=-10.6, width=8.6cm]{iceberg}{The three jobs write the Parquet files to MinIO and commit each snapshot through the Iceberg REST catalogue.}
+    \umldep[arg=read]{tstate}{bronze}
+    \umldep[arg=read]{tstate}{silver}
+    \umldep[arg=publish]{silver}{tfeat}
+    \umldep[arg=read]{tfeat}{gold}
+    \umldep[arg=publish]{gold}{tanom}
+    \umldep[arg=append]{bronze}{icebronze}
+    \umldep[arg=append]{silver}{icesilver}
+    \umldep[arg=append]{gold}{icegold}
+  \end{tikzpicture}%
+  }
+  \caption{UML component view of processing.}
   \label{fig:spark-streaming-pipeline}
 \end{figure}
 
@@ -272,7 +332,7 @@ Figure~\ref{fig:spark-streaming-pipeline} illustrates the end-to-end data flow a
 \label{sec:data-lakehouse-layer}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:data-lakehouse-implementation}.}
 
-To establish the analytical persistence foundation of the platform, the architecture incorporates the \textbf{Data Lakehouse} paradigm.
+To establish the long-term analytical persistence foundation of the platform, the architecture incorporates the \textbf{Data Lakehouse} paradigm.
 While the event streaming bus (Redpanda) provides transient message buffering and the time-series engine (QuestDB) serves real-time dashboards, an immutable, cost-effective storage tier is required to persist the multi-tier Medallion datasets (Bronze, Silver, and Gold), store streaming execution checkpoints, and serve historical telemetry for offline machine learning model training.
 
 \subsection{Object Storage Provider Selection: MinIO}
@@ -281,20 +341,12 @@ While the event streaming bus (Redpanda) provides transient message buffering an
 In modern data architectures, decoupling compute from storage is a fundamental design principle.
 Rather than deploying traditional distributed file systems (such as Apache HDFS) that introduce heavy operational overhead and tight coupling between compute nodes and physical disks, the architecture adopts \textbf{Object Storage} as the core persistence medium.
 
-During the architectural evaluation of object storage engines for on-premise, edge, and containerized deployment, \textbf{MinIO} was selected based on the following architectural criteria:
+During the architectural evaluation of object storage engines for on-premise, edge, and containerised deployment, \textbf{MinIO} was selected based on the following architectural criteria:
 
 \begin{itemize}
-    \item \textbf{Industry-Standard S3 API Compatibility:} MinIO provides complete protocol-level compatibility with the Amazon S3 REST API.
-    This native compatibility allows upstream compute engines—specifically Apache Spark via its \texttt{hadoop-aws} S3A connector—and modern table management engines (Apache Iceberg) to interface with the storage tier using standard S3 client libraries without requiring proprietary adapters.
+    \item \textbf{Industry-Standard S3 API Compatibility:} MinIO speaks the Amazon S3 REST API, so Spark, through the S3A connector, and Iceberg reach the store with ordinary S3 clients. A later move to another store that speaks the same API is then a change of endpoint, not of the data-access code. MinIO and Amazon S3 both answer a later read with the completed object, so a file named by a new snapshot can be opened as soon as the catalog has published it.
 
-    \item \textbf{Hybrid and Edge Deployment Portability:} In industrial cyber-physical environments, telemetry architectures frequently run on local edge infrastructure or on-premise factory servers before synchronizing with corporate data centers.
-    MinIO enables a cloud-native S3 storage layer directly within containerized on-premise environments, ensuring that analytical pipelines can be migrated seamlessly to public cloud object stores (such as AWS S3 or Google Cloud Storage) simply by updating connection endpoints, without modifying data access logic.
-
-    \item \textbf{High-Throughput Columnar and Micro-Batch Workloads:} Written in Go, MinIO delivers lightweight resource consumption and high sequential read/write throughput.
-    These characteristics are critical for handling the concurrent demands of Apache Spark's streaming checkpoints and continuous Parquet file ingestion.
-
-    \item \textbf{Strong Consistency for Lakehouse Table Formats:} Modern lakehouse table formats, such as Apache Iceberg, rely on atomic commit guarantees and strong read-after-write consistency to manage metadata snapshots and prevent race conditions during concurrent write operations.
-    MinIO provides immediate consistency for all object operations out of the box, fulfilling this foundational requirement.
+    \item \textbf{Local Open-Source Deployment:} MinIO is an open-source object store that runs as one container on the same host as the rest of the stack~\cite{minio}. The lakehouse therefore stays on the machine that runs the prototype, with no cloud account and no copy of the Parquet files outside that host. Amazon S3 offers the same API as a managed service, which is why it remains a later endpoint rather than the store of this deployment.
 \end{itemize}
 
 \subsection{Table Format Selection: Apache Iceberg}
@@ -308,14 +360,11 @@ The three leading open table formats---\textbf{Apache Hudi}, \textbf{Delta Lake}
 \textbf{Apache Iceberg} was selected as the analytical table format of the platform on the basis of the following architectural drivers:
 
 \begin{itemize}
-    \item \textbf{Engine-Agnostic, Vendor-Neutral Specification:} Unlike Delta Lake, which has historically been closely associated with the Spark and Databricks ecosystem, Iceberg was designed from its inception as an open, engine-neutral specification.
-    This enables the write path to rely on Spark Structured Streaming while leaving the read path free to use distributed SQL engines, DuckDB, or pure Python tooling (for example, \texttt{pyiceberg}) for offline machine learning, without runtime lock-in.
+    \item \textbf{Engine-Agnostic, Vendor-Neutral Specification:} Iceberg is an open table specification, so a reader does not have to be the engine that writes the table. Spark Structured Streaming appends the Silver rows, and the offline training programme reads that same table through PyIceberg and the REST catalog. Maintenance stays in Spark.
 
-    \item \textbf{ACID Transactions and Snapshot Isolation:} Iceberg provides serializable isolation through an optimistic concurrency model built on atomic metadata commits.
-    This guarantees that continuous micro-batch ingestion performed by Spark never interferes with the long-running, read-heavy scans issued by offline model-training routines, as readers always observe a consistent table snapshot.
-
-    \item \textbf{Fit for Append-Only Telemetry Workloads:} While Apache Hudi is heavily optimized for Change Data Capture scenarios with frequent record-level updates and deletes, cyber-physical AGV telemetry is strictly append-only.
-    Iceberg offers a leaner metadata layout better suited to high-throughput sequential appends and automated file compaction, without the record-indexing overhead that Hudi introduces.
+    \item \textbf{ACID Transactions and Snapshot Isolation:} Each read binds to one table snapshot, so the long-running scan issued by an offline model-training routine observes a consistent state of the table while Spark keeps appending micro-batches to it.
+    Writers meet the other half of the mechanism, since publishing a new snapshot is a compare-and-set on the catalog entry that holds the current metadata pointer, which gives committers serializable isolation under an optimistic concurrency model: a writer carrying an outdated expectation fails and retries against the state it finds, rather than overwriting it.
+    The catalog is therefore what arbitrates the commit, and in this platform it is a REST service in front of a JDBC store (Section~\ref{subsec:iceberg-catalog-implementation}).
 
     \item \textbf{Safe Schema Evolution:} As robotic platforms evolve, their telemetry payloads may add new diagnostic fields or retire obsolete ones.
     Iceberg supports column addition, renaming, and reordering as a purely metadata-level operation, preserving backward compatibility without rewriting historical Parquet files.
@@ -325,15 +374,16 @@ The three leading open table formats---\textbf{Apache Hudi}, \textbf{Delta Lake}
 \label{subsec:arch-lakehouse-maintenance}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{subsec:lakehouse-maintenance-job}.}
 
-Silver commits every second so the operational publication stays current, and Bronze commits every 5~minutes because it only archives the raw topic. Both intervals still append small Parquet files, which introduces the \textit{small files problem} as an architectural side effect. Over continuous 24/7 industrial operation, appending new Parquet data files every few seconds produces tens of thousands of fragmented objects and inflates the commit snapshot tree within object storage. Left unmitigated, this file fragmentation severely degrades the metadata listing speed, partition pruning efficiency, and sequential scanning throughput of downstream machine learning training workflows.
+Silver commits every second so the operational publication stays current, and Bronze commits every 5~minutes because it only archives the raw topic. Both intervals still append small Parquet files, which introduces the \textit{small files problem} as an architectural side effect. Over continuous 24/7 industrial operation, appending new Parquet data files every few seconds produces tens of thousands of fragmented objects and inflates the commit snapshot tree within object storage. Left unmitigated, the cost is not hypothetical: in the first overnight soak test (Section~\ref{subsec:eval_phase1}, analysed in Section~\ref{subsec:eval_hardening}) the bucket reached 128~GiB while the Parquet telemetry it held came to 321~MB, the difference being over sixty-one thousand Iceberg metadata files, and the commit of a single micro-batch had grown from 180~ms to several seconds.
 
-To prevent performance degradation without burdening the real-time ingestion path, the architecture incorporates an independent, decoupled \textbf{Lakehouse Maintenance Tier}. Rather than performing inline compaction during micro-batch execution---which would destabilize streaming latencies---maintenance is orchestrated as an auxiliary operational component operating outside the main Medallion data flow. Architecturally, the maintenance tier addresses three distinct optimization concerns:
+To prevent performance degradation without burdening the real-time ingestion path, the architecture incorporates an independent, decoupled \textbf{Lakehouse Maintenance Tier}. Compaction is kept out of the micro-batch, because the one-second trigger of the Silver job leaves a fixed budget for each batch while the cost of a rewrite grows with the data it consolidates: the few batches that carried it would overshoot the interval, and the publications that feed the dashboards and the detector would then arrive in bursts instead of steadily. Maintenance is therefore orchestrated as an auxiliary operational component operating outside the main Medallion data flow. Architecturally, the maintenance tier addresses three distinct optimisation concerns:
 \begin{enumerate}
-    \item \textbf{Data File Compaction:} Merging thousands of small micro-batch Parquet files into standardized target-sized columnar blocks (64~MiB) to optimize sequential I/O and columnar compression ratios.
-    \item \textbf{Manifest Optimization:} Re-indexing and defragmenting Iceberg manifest files and manifest lists to accelerate file pruning during query planning.
-    \item \textbf{Snapshot and Metadata Expiration:} Purging historical snapshot metadata and unreferenced orphaned Parquet data files that have been superseded by compacted files, bounding storage growth and metadata parsing overhead.
+    \item \textbf{Data File Compaction:} Merging thousands of small micro-batch Parquet files into standardised target-sized columnar blocks (64~MiB), so a scan opens a bounded number of objects instead of one per micro-batch.
+    \item \textbf{Manifest Optimisation:} Re-indexing and defragmenting Iceberg manifest files and manifest lists, so query planning reads a smaller manifest set.
+    \item \textbf{Snapshot and Metadata Expiration:} Purging historical snapshot metadata and unreferenced orphaned Parquet data files that have been superseded by compacted files, which is what bounds the storage the table occupies and the metadata a reader has to walk.
 \end{enumerate}
-To prevent unnecessary resource overhead, this maintenance process is automated via a dedicated daemon that periodically inspects table metadata, triggering execution only when predefined operational thresholds---specifically, the metadata file size or the maximum count of accumulated snapshots---are reached.
+The maintenance process is automated via a dedicated daemon that periodically asks the catalog for the current metadata document of each table, and triggers execution only when one of two operational thresholds is crossed, the size of that document or the number of snapshots it lists.
+The two limits are set at a metadata document of 500~KB and 600 accumulated snapshots, the first bounding the metadata a client must fetch before planning a read, the second the commit history that is allowed to pile up before it is pruned.
 
 \section{Operational Store: QuestDB}
 \label{subsec:arch_questdb}
@@ -347,146 +397,355 @@ QuestDB was the engine kept for that role~\cite{questdb}. A table there takes th
 \label{sec:arch_ml}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:ml_pipeline_implementation}.}
 
-The Machine Learning (ML) layer is the analytical tier that detects electromechanical and thermal anomalies in the AGV telemetry. Offline model development and online scoring have different lifecycles, latency budgets, and failure modes, so the layer is split into two operational perspectives and bound by two interfaces: a shared preprocessing contract and a model-registry control plane.
+The Machine Learning (ML) layer is the analytical tier that detects anomalies in the telemetry of the vehicle sensors. Offline model development and online scoring have different lifecycles, latency budgets, and failure modes, so the layer is split into two operational perspectives and bound by two interfaces: a shared preprocessing contract and a model-registry control plane.
 
 \begin{enumerate}
-    \item \textbf{Training perspective.} An independent containerized service reads historical telemetry from the Silver lakehouse, builds the windows defined by the shared contract, standardizes them, and trains and selects the reconstruction model. It stays off the operational streaming path.
-    \item \textbf{Inference perspective.} Scoring runs inside the Apache Spark Structured Streaming job that consumes the platform event bus. Placing the forward pass in that job avoids a remote prediction service and the network hop, serialization boundary, and availability coupling that a REST or gRPC model server would add.
+    \item \textbf{Training perspective.} An independent containerised service reads historical telemetry from the Silver lakehouse, builds the windows defined by the shared contract, standardises them, and trains and selects the reconstruction model. It stays off the operational streaming path.
+    \item \textbf{Inference perspective.} Scoring runs inside the Apache Spark Structured Streaming job that consumes the platform event bus. Placing the forward pass in that job avoids a remote prediction service and the network hop, serialisation boundary, and availability coupling that a REST or gRPC model server would add.
 \end{enumerate}
 
-The two perspectives stay aligned only if a live record is prepared in the same way as a training record, and if both sides use the model currently in force. The preparation contract is decided with the real-time inference path (Section~\ref{subsec:arch_ml_inference}). The model in force is the production version in MLflow (Section~\ref{subsec:arch_ml_model}). Figure~\ref{fig:ml-subsystem-architecture} shows both interfaces.
+The two perspectives stay aligned only if a live record is prepared in the same way as a training record. The preparation contract therefore lives in a shared module, \texttt{ml-common}, which training and the streaming job both import (Section~\ref{subsec:arch_ml_inference}). The model in force is the production version in MLflow (Section~\ref{subsec:arch_mlflow_record}). Figure~\ref{fig:ml-subsystem-architecture} shows both interfaces.
 
-\begin{figure}[htbp]
+\begin{figure}[H]
   \centering
-  \includegraphics[width=0.95\linewidth]{ml-subsystem-architecture.drawio.png}
-  \caption{Machine learning subsystem. Training publishes a promoted model and its fitted scaler to MLflow. \texttt{ml-common} fixes the input contract for training and inference. The Spark job scores \texttt{fleet-features} and publishes \texttt{fleet-anomalies}; QuestDB is downstream of that topic.}
+  \resizebox{0.95\linewidth}{!}{%
+  \begin{tikzpicture}[font=\footnotesize]
+    \umlbasiccomponent[x=0, y=0, name=silver, width=10em]{Silver table}
+    \umlbasiccomponent[x=5.2, y=0, name=train, width=10em]{Training}
+    \umlbasiccomponent[x=10.6, y=0, name=mlflow, width=10em]{MLflow}
+    \umlbasiccomponent[x=5.2, y=-3.2, name=contract, width=10em]{ml-common}
+    \umlbasiccomponent[x=0, y=-6.4, name=tfeat, width=10em]{fleet-features}
+    \umlbasiccomponent[x=5.2, y=-6.4, name=infer, width=10em]{Inference}
+    \umlbasiccomponent[x=10.6, y=-6.4, name=tanom, width=10em]{fleet-anomalies}
+    \umldep[arg=history]{silver}{train}
+    \umldep[arg=model]{train}{mlflow}
+    \umldep[arg=prepare]{train}{contract}
+    \umldep[arg=windows]{tfeat}{infer}
+    \umldep[arg=prepare]{infer}{contract}
+    \umldep[arg=load, pos=0.55]{mlflow}{infer}
+    \umldep[arg=scores]{infer}{tanom}
+  \end{tikzpicture}%
+  }
+  \caption{UML component view of detection.}
   \label{fig:ml-subsystem-architecture}
 \end{figure}
 
 \subsection{Data Preparation and Shared Preprocessing Pipeline}
 \label{subsec:arch_ml_prep}
 
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.98\linewidth]{ml-training-inference.png}
+  \caption{Training and inference paths.}
+  \label{fig:ml-training-inference}
+\end{figure}
+
 The training service reads the Silver table \texttt{fleet\_features}. Iceberg snapshot isolation supplies a stable table version for that read, so a long training scan does not lock the streaming commits that continue to append telemetry.
 
 Preparation follows the order required to keep the fitted baseline honest:
 \begin{enumerate}
-    \item \textbf{Projection onto the detection subspace.} Training retains the channels the model may see, in a fixed order: planar and angular velocity, battery voltage, current and temperature, and motor current, temperature and power. Records outside that subspace are discarded. The remainder are ordered by vehicle and by event time. The same list is what inference must apply; the reason it is held in a shared contract is given in Section~\ref{subsec:arch_ml_inference}.
-    \item \textbf{Per-vehicle windows, then a chronological split.} Sliding windows are built independently for each vehicle. A window never mixes two vehicles, and a window that contains a temporal gap is not emitted. Within each vehicle, earlier windows form the training split and later windows the validation split, so fitting cannot observe that vehicle's future operation.
-    \item \textbf{Standardization fitted on the training windows only.} Mean and variance are estimated on the training windows. Validation windows are transformed with those frozen parameters and do not participate in the estimate. The tensors that enter the model have shape $\mathbf{X} \in \mathbb{R}^{B \times W \times F}$, where $B$ is the batch size, $W$ the window length fixed by the contract, and $F$ the number of contracted channels.
+    \item \textbf{Projection onto the detection subspace.} Training retains the channels the model may see, in a fixed order: forward linear velocity, yaw rate, battery voltage, current and temperature, and motor current, temperature and power. Records outside that subspace are discarded. The remainder are ordered by vehicle and by event time. The same list is what inference must apply, and it is held in the shared module \texttt{ml-common}.
+    \item \textbf{Chronological row split per vehicle, then windows.} Within each vehicle the telemetry rows are cut first: earlier rows form the training split and later rows the validation split. Sliding windows are then built independently on each side. A window never mixes two vehicles, and a window that contains a temporal gap is not emitted. The rows must be split before any window is cut because, with unit stride, the first validation window would otherwise reuse almost an entire training window's worth of samples; splitting the window list afterwards cannot prevent that leakage.
+    \item \textbf{Standardisation fitted on the training rows only.} Mean and variance, later used in the scaling process, are estimated on the training rows. Those frozen parameters transform validation and live windows and do not participate in the estimate.
 \end{enumerate}
 
 \paragraph{Feature scaling.}
-The contracted channels do not share a physical unit. Motor and battery temperatures move over tens of degrees, while velocities and currents occupy a much smaller numeric range. Fed to a squared reconstruction loss, the large-magnitude channels would dominate the gradient and the anomaly score, and a genuine deviation in a small-magnitude channel would barely move either. Standardization (zero mean and unit variance per channel) places every contracted signal on a common numeric footing.
+The contracted channels do not share a physical unit. Motor and battery temperatures move over tens of degrees, while velocities and currents occupy a much smaller numeric range. Fed to a squared reconstruction loss, the large-magnitude channels would dominate the gradient and the anomaly score, and a genuine deviation in a small-magnitude channel would barely move either. Standardisation (zero mean and unit variance per channel) places every contracted signal on a common numeric footing.
 
-Robust range scaling was set aside. The detector is trained on the normal operating regime, and the mean and variance of that regime are the baseline that inference must reuse. A quantile scaler would describe a different baseline and would still have to be frozen and shipped with the model; it was not the selected transform.
+Three transforms were considered: standardisation, a scaler based on the median and the interquartile range, and a quantile transform. The training capture is a stretch of healthy simulated operation, so the mean and variance of that regime already describe normality, and standardisation was selected. The other two would still have to be frozen and shipped with the model, but they would centre and scale the channels on a different summary of the same rows.
 
 \subsection{Model Architecture and Training Decisions}
 \label{subsec:arch_ml_model}
 
-The standardized windows are the input of the training loop. Model selection is governed by the following decisions:
+The standardised windows are the input of the training loop. Model selection is governed by the following decisions:
 
 \begin{itemize}
     \item \textbf{Gated Recurrent Unit (GRU) Topology:}
     Industrial AGV telemetry exhibits continuous temporal dependencies. In accordance with the state of the art analysis (Chapter~\ref{chap:state_of_the_art}, Section~\ref{sec:anomaly-taxonomy}), the \textbf{Gated Recurrent Unit Autoencoder (GRU-AE)} was selected as the foundational model architecture. Compared to traditional RNNs, GRUs mitigate vanishing and exploding gradients through internal gating. Compared to Long Short-Term Memory (LSTM) networks, GRUs use fewer gating equations and parameters, with corresponding gains in training time and in the cost of in-stream scoring \cite{dey2017gate}. The selected topology encodes the window, compresses it to a latent state, and decodes a reconstruction of the same length and width as the input.
 
     \item \textbf{Loss Criterion: Mean Squared Error:}
-    The autoencoder is trained unsupervised to reconstruct normal operational sequences, minimizing the error between the input window $\mathbf{X}$ and its reconstruction $\hat{\mathbf{X}}$. Mean squared error was selected for two reasons:
+    The autoencoder is trained unsupervised to reconstruct normal operational sequences, minimising the error between the input window $\mathbf{X}$ and its reconstruction $\hat{\mathbf{X}}$. Mean squared error was selected for two reasons:
     \begin{enumerate}
-        \item \textit{Quadratic penalty on large residuals.} Squaring the residual emphasizes sharp electromechanical deviations over small sensor noise.
-        \item \textit{Channel attribution.} The loss separates across channels:
-        \begin{equation}
-            \text{MSE}_j = \frac{1}{W} \sum_{t=1}^{W} \left( x_{t,j} - \hat{x}_{t,j} \right)^2
-        \end{equation}
-        The inference stage can therefore emit a scalar score and, when that score is elevated, the contribution of each contracted channel. That contribution is the diagnostic payload of the observability dashboards.
+        \item \textit{Quadratic penalty on large residuals.} Squaring the residual emphasises sharp electromechanical deviations over small sensor noise.
+        \item \textit{Channel attribution.} The reconstruction is produced for every contracted channel, so the error of a window can be split by channel. The contribution of one channel is the reconstruction error of that channel divided by the reconstruction error of all the contracted channels together. A channel that takes a large part of that total is the diagnostic payload of the observability dashboards when the score is elevated.
     \end{enumerate}
 
-    \item \textbf{Optimization Algorithm: Adam:}
-    \textbf{Adam} (Adaptive Moment Estimation) was selected as the optimizer. Per-parameter adaptive rates and momentum keep the updates stable on noisy robotic channels without a hand-tuned learning-rate schedule for each weight.
-
-    \textit{Open comparison.} AdamW, SGD with Nesterov momentum, and RMSprop remain credible alternatives. Adam is the baseline of this design. An empirical comparison of convergence and generalization is left to the evaluation, and is not required to fix the data-flow architecture.
+    \item \textbf{Optimisation Algorithm: Adam:}
+    \textbf{Adam} (Adaptive Moment Estimation) was selected as the optimiser. Per-parameter adaptive rates and momentum keep the updates stable on noisy robotic channels without a hand-tuned learning-rate schedule for each weight.
 
     \item \textbf{Plateau Learning-Rate Schedule:}
     The learning rate stays at its initial value while validation loss is still decreasing, and is reduced when that loss stops improving. The schedule adapts to the run. It does not impose a fixed decay timetable chosen before training.
 
     \item \textbf{Early Stopping on Validation Loss:}
-    An unsupervised reconstructor overfits when it starts to reproduce the particular noise of the training windows, including behavior that should have remained surprising. Validation loss is monitored at each epoch. If it fails to improve over a patience interval, training stops and the parameters with the lowest validation loss are the ones retained for promotion.
+    An unsupervised reconstructor overfits when it starts to reproduce the particular noise of the training windows, including behaviour that should have remained surprising. Validation loss is monitored at each epoch. If it fails to improve over a patience interval, training stops and the parameters with the lowest validation loss are the ones retained for promotion.
 \end{itemize}
 
-\textit{Architectural Decision: MLflow as the Experiment Record and Model Repository.}
-Once training runs were executed, registering each experiment by hand proved laborious. A trial is defined by the data interval, the window, the latent size, and the learning rate, and two trials can be compared only when those choices, the validation curve, and the retained weights stay attached to the run that produced them. A review of current practice for the machine learning lifecycle identified MLflow as the standard mechanism for that record, and it was adopted as the best fit for this platform~\cite{mlflow}.
-
-The same adoption closes a second gap. Without a common repository, the streaming job has no agreed place from which to take the model currently in force: a directory of checkpoints does not say which run is the latest one that should be served. The MLflow Model Registry is that repository. Each run publishes the fitted scaler together with the selected weights, and the network is registered as a version. Inference resolves the version marked for production and loads the scaler published with that same run, so live windows are standardized with the mean and variance of the training split. A later model reaches the stream by promotion, and the streaming topology stays unchanged. The names under which those runs are stored, and the metric keys they share, are fixed in Section~\ref{subsec:arch_mlflow_record}.
+Those decisions fix the reconstruction model. How a finished run is stored, and how inference obtains the version currently in force, is the subject of the next section.
 
 \subsection{A Common Record for Every Training Run}
 \label{subsec:arch_mlflow_record}
 
-Storing a run is not the same as being able to compare it. After the first captures, each one was filed under its own experiment name, and each run logged the loss, the percentiles, and the scenario scores under keys chosen for that trial. MLflow places two runs in one table only when the keys are the same. A key that belongs to a single run never becomes a column, so the number cannot be sorted against the rest.
+Once training of the reconstruction model had begun, each run had to leave a record of the data interval, the window, the latent size, the learning rate, the validation curve and the retained weights. Keeping that record by hand was not viable, because the number of trials made the procedure laborious. A review of available tools for the machine learning lifecycle identified MLflow as the standard mechanism for registering each run, and it was adopted for this platform~\cite{mlflow}.
 
-\textit{Architectural Decision: One experiment, one registry name, and one metric vocabulary.}
-The runs that compete for promotion share a single experiment, \texttt{agv-anomaly-detection}, and a single registered model, \texttt{agv-gru-autoencoder}, the name already fixed by the model contract. A study that is not a candidate for the stream, such as a check of the simulator physics, uses another experiment, so its keys stay out of the promotion table. The run name states the configuration and the capture. The tracking server already records the start time, so the clock is left out of the name. The pattern is \texttt{gru-h}$\langle$hidden$\rangle$\texttt{-l}$\langle$latent$\rangle$\texttt{-w}$\langle$window$\rangle$\texttt{-}$\langle$dataset$\rangle$, for example \texttt{gru-h64-l32-w60-factory-2026-11-20}. The dataset token identifies the capture. A repetition of the same configuration keeps the same name and is distinguished by its start time and its run identifier.
+The same adoption closes a second gap. Without a common repository, the streaming job has no agreed place from which to take the model currently in force: a directory of checkpoints does not say which run is the latest one that should be served. The MLflow Model Registry is that repository. Each run publishes the fitted scaler together with the selected weights, and the network is registered as a version. Inference resolves the version marked for production and loads the scaler published with that same run, so live windows are standardised with the mean and variance of the training split. A later model reaches the stream by promotion, and the streaming topology stays unchanged.
 
-A value chosen before the fit is a parameter. A value measured by the fit is a metric. The parameters, written once and under fixed keys, are the data interval, the feature list in contract order, the window size, the step, the maximum gap, the split ratio, the hidden size, the latent size, the number of layers, the dropout, the optimiser, the learning rate, the weight decay, the batch size, and the epoch cap. Window counts, losses, and score distributions are metrics, because they depend on the interval and on early stopping.
+Storing a run is not the same as being able to compare it. MLflow places two runs in one table only when the keys are the same, so the runs that compete for promotion share one experiment and one vocabulary. A new fit of one cell is a new version of the registered model of that cell. A study that is not a candidate for the stream uses another experiment, so its keys stay out of that table. Table~\ref{tab:mlflow-names} gives the standard form of each name and one example. The parameters, metrics, tags and artifacts written on a run are listed in Appendix~\ref{app:training_run_record}.
 
-Every candidate run logs the same metric keys. A scenario that was not evaluated is an empty cell.
-\begin{itemize}
-    \item \textbf{Epoch curves,} one point per epoch: \texttt{train/loss}, \texttt{val/loss}, and \texttt{train/learning\_rate}.
-    \item \textbf{The summary used to rank the run.} \texttt{val/loss\_best} is the sort key. With it go \texttt{train/epoch\_best}, \texttt{train/epoch\_stopped}, \texttt{train/duration\_s}, \texttt{data/windows\_train}, \texttt{data/windows\_val}, \texttt{val/score\_mean}, \texttt{val/score\_std}, and the validation percentiles \texttt{val/score\_p50}, \texttt{val/score\_p95}, and \texttt{val/score\_p99}. The mean and the standard deviation are the figures the metadata ships as the threshold baseline.
-    \item \textbf{Channel attribution} on the validation windows. Each contracted channel logs its mean squared error as \texttt{val/feat\_mse/} followed by the channel name, and its share of the total as \texttt{val/feat\_share/} followed by the same name. The channel token is the name in the contract.
-    \item \textbf{Scenario scores,} and only for a closed list of modes. Nominal operation uses \texttt{nominal\_drive}, \texttt{nominal\_loaded}, \texttt{nominal\_idle}, and \texttt{nominal\_charge}. Faults use the simulator fault names: \texttt{mechanical\_stall}, \texttt{gearbox\_degradation}, \texttt{wheel\_wear}, \texttt{bearing\_degradation}, \texttt{stator\_short\_circuit}, and \texttt{battery\_soh\_degradation}. Each scenario that is present logs \texttt{scenario/}$\langle$name$\rangle$\texttt{/mse} and \texttt{scenario/}$\langle$name$\rangle$\texttt{/windows}. The channel that dominates the scenario is recorded in the evaluation artifact. A metric has to be numeric, so that name is not given a metric key of its own.
-\end{itemize}
+\begin{table}[H]
+\centering
+\footnotesize
+\caption{Names of a training run. The standard is the construction. The example is one GRU fit on a labelled capture.}
+\label{tab:mlflow-names}
+\begin{tabularx}{\linewidth}{@{}
+  >{\raggedright\arraybackslash}p{2.6cm}
+  >{\raggedright\arraybackslash}X
+  >{\raggedright\arraybackslash}p{4.6cm}@{}}
+\toprule
+\textbf{Record} & \textbf{Standard} & \textbf{Example} \\
+\midrule
+Experiment & One name for every candidate run of the detector. & \texttt{agv-anomaly-detection} \\
+\addlinespace
+Registered model & \texttt{agv-}\(\langle\)cell\(\rangle\)\texttt{-autoencoder}. One name per cell. & \texttt{agv-gru-autoencoder}. The LSTM and RNN cells use \texttt{agv-lstm-autoencoder} and \texttt{agv-rnn-autoencoder}. \\
+\addlinespace
+Run name & The cell, then \texttt{h} and the hidden size, \texttt{l} and the latent size, \texttt{w} and the window, then the dataset label. The start time is left out of the name. & \texttt{gru-h64-l32-w60-}\newline\texttt{factory-2026-11-20} \\
+\addlinespace
+Dataset label & The capture label passed as \texttt{--dataset-id}, in lower case and with hyphens. An empty label becomes \texttt{unlabeled-} followed by the UTC time. & \texttt{factory-2026-11-20} \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-Tags stay few and stable: \texttt{task} is \texttt{anomaly\_detection}, and the run also carries \texttt{model\_family}, \texttt{dataset\_id}, and \texttt{contract\_version}. They filter the table. They do not repeat the parameter list. Artifacts keep fixed paths: the scaler under \texttt{preprocessor/}, the training metadata under \texttt{metadata/}, the weights under \texttt{weights/}, the plots under \texttt{diagnostics/}, and the scenario report under \texttt{evaluations/}. Promotion continues to read the scaler and the metadata from the run of the production version. Runs already stored under earlier keys are left as they are. The vocabulary applies to every run recorded after this decision.
 
 \subsection{Online Inference on the Live Stream}
 \label{subsec:arch_ml_inference}
 
-The platform has to analyze the fleet while it is operating. A score that appears only after a later scan of the lakehouse describes telemetry the operator has already stopped watching. The analysis is therefore applied to the live stream of curated features, which is the Redpanda topic \texttt{fleet-features}.
+The platform has to analyse the fleet while it is operating. A score that appears only after a later scan of the lakehouse describes telemetry the operator has already stopped watching. The analysis is therefore applied to the live stream of curated features, which is the Redpanda topic \texttt{fleet-features}.
 
-\textit{Architectural Decision: Score the live stream with the production model.}
-Apache Spark Structured Streaming is the engine already subscribed to that bus, and it is the component that can take the model currently marked for production and apply it to \texttt{fleet-features} as micro-batches arrive. Scoring on a schedule against the Silver table was set aside for this path: that read would measure anomalies on data already stored, which is the historical path used to train the next model, not the real-time path. A remote prediction service had already been rejected because it would add a network hop between the stream and the score. Changing the model under analysis is a promotion in the registry. The streaming job resolves the production version and adopts a successor without a change to the topic or to the Bronze and Silver pipelines.
+The score is wanted with as little delay as the stream allows, so the inference was placed in Apache Spark Structured Streaming. A job subscribed to \texttt{fleet-features} loads the model marked for production in MLflow and scores the windows of each micro-batch as it arrives.
 
-\textit{Architectural Decision: Shared Preprocessing Contract.}
-The functions that turn a telemetry record into a model input were planned on the training side: which channels are kept and in which order, how a window is cut for one vehicle, and when a temporal gap makes that window unusable. Real-time scoring has to apply those same functions to \texttt{fleet-features}. Otherwise the production model reconstructs an input it was not trained on. Copying the functions into the streaming job would leave two definitions of the same rule, and the first change to a window or a channel would separate them. Those functions were therefore placed in one library, \texttt{ml-common}, which is the contract both sides follow. The contract fixes the feature list and its order, the window geometry, the maximum admissible gap between samples, the identity of the registered model, and the threshold policy. It carries no fitted statistics. The mean and variance of a given run travel with the production model, as decided in Section~\ref{subsec:arch_ml_model}.
+Scoring a live window still needs the same preparation as a training window: the contracted channels, the cut for one vehicle, and the gap rule. Repeating that preparation inside the streaming job would have kept a second copy of those rules. As set out in Section~\ref{subsec:arch_ml_prep}, the preparation lives in the shared module \texttt{ml-common}, so the job applies those functions and does not repeat them.
 
-Figure~\ref{fig:spark-streaming-pipeline} shows where this stage sits between a write and a publication. The Silver job writes \texttt{fleet\_features} to Iceberg and publishes the same curated records to the \texttt{fleet-features} topic. Inference does not read the table that was just written. It consumes the publication, because that is the real-time stream. The same scored batch is appended to \texttt{lakehouse.gold.fleet\_anomalies} and published to the \texttt{fleet-anomalies} topic drawn in the figure. QuestDB ingests that topic for the dashboards and retains it for seven days. The Gold table keeps the rows, so a count of classes in one year can be set beside the count in another. Maintenance compacts the table with Bronze and Silver and retains the last two snapshots, which means the comparison is a query on the current table. The Silver table remains the history from which a later model is trained.
+The Silver job writes \texttt{fleet\_features} to Iceberg and publishes the same curated records to the \texttt{fleet-features} topic. Inference does not read the table that was just written. It consumes the publication, because that is the real-time stream. The same scored batch is appended to \texttt{lakehouse.gold.fleet\_anomalies} and published to the \texttt{fleet-anomalies} topic drawn in the figure. QuestDB ingests that topic for the dashboards and retains it for seven days. The Gold table keeps the rows, so a count of classes in one year can be set beside the count in another. Maintenance compacts the table with Bronze and Silver and retains the last two snapshots, which means the comparison is a query on the current table. The Silver table remains the history from which a later model is trained.
 
-What that publication carries is the output contract of the decision: the reconstruction score, the class assigned against the warning and anomaly levels of the production version (normal, suspicious, or anomaly), and, when the score is elevated, the channels that dominate the error.
+What that publication carries is the output of that path: the reconstruction score, the warning threshold and the anomaly threshold of the production version, the class of the window against those two thresholds, and the share of the reconstruction error on every contracted channel. Listing~\ref{lst:fleet-anomalies-message} shows one such message.
 
-\section{Observability Layer: Grafana Dashboards}
+A further choice on this path is what those two thresholds are allowed to mean. The training capture is a stretch of healthy simulated operation, so the reconstruction error on its validation windows is a description of normality for this cell, and anything that sits outside that description is treated as not normal. The warning threshold is two standard deviations above the mean of that error: it marks behaviour that is uncommon in the healthy regime yet still occurs there. The anomaly threshold is the maximum error on the same split: a live window that reconstructs more poorly than every healthy validation window of the run in force is raised as an anomaly. Both numbers are written into the \texttt{training\_metadata.json} of that run and are loaded with the production version; the streaming job does not re-estimate them.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Live score classes against the validation reconstruction error of the production run}
+\label{tab:ml_score_thresholds}
+\vspace{0.2cm}
+\begin{tabular}{lll}
+\toprule
+\textbf{Class} & \textbf{Rule} & \textbf{Meaning} \\
+\midrule
+Normal & score $\leq$ warning & within the bulk of the healthy validation error \\
+Suspicious & warning $<$ score $\leq$ anomaly & rare in that regime, but still observed there \\
+Anomaly & score $>$ anomaly & worse than every healthy validation window of the run \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Fault Review and Classification}
+\label{sec:arch_fault_review}
+
+A score on \texttt{fleet-anomalies} says that a window reconstructed poorly. It does not say whether the operator accepts that window as a fault, or what the fault should be called. Those two questions are answered after the detection, and they are answered by two mappers that are not the autoencoder. The relevance mapper learns whether a reviewed episode is a real problem or a false positive. The fault mapper learns the name of a fault, and only after the episode has been accepted as relevant. With no confirmed example, both mappers answer that the case is unknown.
+
+Fault review is the component that keeps that record. It consumes \texttt{fleet-anomalies}, opens an episode on the first suspicious or anomalous window of a vehicle, and closes the episode after a run of normal windows. The episodes are stored in SQLite. The digital twin is the page on which the operator confirms a label or marks a false positive. A confirmation is written back to fault review, and the two mappers are fitted again on the examples of the detector currently in use. The fit is recorded in the MLflow experiment \texttt{agv-fault-mapping}. The detector experiment is left unchanged, because a review does not retrain the autoencoder. If the operator leaves the episode without a label, the fit is not started. Figure~\ref{fig:fault-review-architecture} shows that path.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.95\linewidth}{!}{%
+  \begin{tikzpicture}[font=\footnotesize]
+    \umlbasiccomponent[x=0, y=0, name=tanom, width=11em]{fleet-anomalies}
+    \umlbasiccomponent[x=5.6, y=0, name=review, width=11em]{Fault review}
+    \umlbasiccomponent[x=11.4, y=0, name=sqlite, width=10em]{SQLite}
+    \umlbasiccomponent[x=5.6, y=-3.2, name=twin, width=11em]{Digital twin}
+    \umlbasiccomponent[x=0, y=-3.2, name=rel, width=12em]{Relevance mapper}
+    \umlbasiccomponent[x=11.4, y=-3.2, name=fault, width=11em]{Fault mapper}
+    \umlbasiccomponent[x=5.6, y=-6.4, name=mlflowmap, width=11em]{MLflow}
+    \umldep[arg=windows]{tanom}{review}
+    \umldep[arg=episodes]{review}{sqlite}
+    \umldep[arg=review]{twin}{review}
+    \umldep[arg=fit]{review}{rel}
+    \umldep[arg=fit]{review}{fault}
+    \umldep[arg=run]{rel}{mlflowmap}
+    \umldep[arg=run]{fault}{mlflowmap}
+  \end{tikzpicture}%
+  }
+  \caption{UML component view of classification. Fault review groups the scored windows into episodes and stores them in SQLite. The digital twin is the page of the review. A confirmed label fits the relevance mapper and, when the episode is relevant, the fault mapper. Both fits are recorded in MLflow.}
+  \label{fig:fault-review-architecture}
+\end{figure}
+
+Fault review keeps two kinds of row: the aggregates of each episode, which is what a card and a consolidation are drawn from, and one copy of every window it consumed, which is what a vector is measured from. Figure~\ref{fig:fault-review-labeling-flow} follows that measurement. The window that is measured is the scored window whose own span is centred on the highest score of the episode, where the score only fixes a centre: an event summarises the samples it scored, which end where its own score was written, so the event that measured the seconds around the peak is the one whose span is centred on them, and a span centred further than a quarter of the window away is refused rather than renamed. That one copy carries both halves of the vector, since it holds the median and the two tails of every plant channel over the samples the model scored together with the score, the class, the two thresholds and the eight error shares the detector published. Every percentile is then written as a deviation from the normal of that vehicle, an artefact the model version that scored the episode publishes beside its scaler, so no column of the vector carries the factory offset of the machine that produced it, and no column counts how many windows the episode held. No part of this read touches the operational store the boards query: the one fact a review needed beyond the event bus was that normal, and it travels with the model. The copy of the windows is itself kept for a bounded time, which is why the vector is written once, at the confirmation, and is never rebuilt from a live source afterwards.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.98\linewidth}{!}{%
+  \begin{tikzpicture}[
+    font=\footnotesize,
+    arr/.style={-{Stealth[length=2.4mm]}, draw=black!60, thick},
+    lab/.style={font=\tiny, align=center, inner sep=1pt, fill=white, rounded corners=1pt},
+    band/.style={draw=#1, rounded corners=3pt, line width=0.9pt},
+    btitle/.style={font=\small\bfseries, anchor=north east, inner sep=2.5pt,
+                   fill=white, rounded corners=1.5pt},
+    box/.style={draw=black!45, rounded corners=2pt, align=left, inner sep=4pt,
+                font=\scriptsize, text width=#1, anchor=north west},
+    box/.default=3.6cm,
+    log/.style={box=#1, fill=orange!12, draw=orange!75!black},
+    log/.default=3.6cm,
+    mlf/.style={box=#1, fill=violet!10, draw=violet!70!black},
+    mlf/.default=3.6cm,
+    out/.style={box=#1, fill=cyan!12, draw=cyan!60!black},
+    out/.default=3.6cm,
+    warn/.style={box=#1, fill=red!8, draw=red!60!black},
+    warn/.default=3.6cm,
+  ]
+    % bands, drawn first so that the boxes sit on top of them
+    \draw[band=blue!45, fill=blue!4]  (0,0) rectangle (17.4,-3.2);
+    \draw[band=green!50!black, fill=green!4] (0,-3.4) rectangle (17.4,-5.9);
+    \draw[band=orange!70!black, fill=orange!5] (0,-6.1) rectangle (17.4,-12.8);
+    \draw[band=violet!70!black, fill=violet!4] (0,-13.0) rectangle (17.4,-15.45);
+
+    % 1 - streaming
+    \node[out=3.9cm]  (topic) at (0.3,-0.62)
+      {\textbf{\texttt{fleet-anomalies}}\\ Redpanda. One event per scored window: the class, the score, the two thresholds, the eight error shares, the plant percentiles of that window};
+    \node[box=3.9cm]  (cons) at (4.8,-0.62)
+      {\textbf{Fault review consumer}\\ folds the events of one vehicle into an episode and logs each event};
+    \node[box=3.9cm]  (epi) at (9.3,-0.62)
+      {\textbf{SQLite}\\ \textit{episodes}: counts, share sums, peak class, review state. \textit{window\_log}: one row per scored event};
+    \node[warn=3.3cm] (nostore) at (13.8,-0.62)
+      {\textbf{What is not kept}\\ the samples themselves. The log holds what the detector measured over them, not the samples};
+
+    % 2 - the page
+    \node[box=3.6cm] (get) at (0.3,-4.02)
+      {\textbf{\texttt{GET /api/episodes}}\\ the pending card: shares, readings, suggestion};
+    \node[box=3.6cm] (post) at (4.6,-4.02)
+      {\textbf{\texttt{POST \ldots/confirm}}\\ accept with a name, or false alarm};
+    \node[box=8.2cm] (onlylabel) at (8.9,-4.02)
+      {\textbf{The label is the only thing sent}\\ the vector is not in the request and is not derived from the aggregates};
+
+    % 3 - the read
+    \node[box=3.2cm] (span) at (0.3,-6.75)
+      {\textbf{Episode spans}\\ read from SQLite};
+    \node[log=3.6cm] (peak) at (4.5,-6.75)
+      {\textbf{Worst window}\\ the highest score of the logged windows. Only a centre};
+    \node[box=3.2cm] (win) at (8.9,-6.75)
+      {\textbf{Analysis window}\\ the logged window whose own span is centred there};
+    \node[warn=4.0cm] (short) at (12.9,-6.75)
+      {\textbf{It is refused, not moved}\\ a span centred further than a quarter of the window, a missing channel or too few samples};
+    \node[log=4.4cm] (vals) at (0.3,-9.2)
+      {\textbf{Plant percentiles}\\ median, p05 and p95 of each channel, as the detector measured them over its own samples};
+    \node[log=4.4cm] (scores) at (5.5,-9.2)
+      {\textbf{Detector rows}\\ score, class, thresholds and the eight shares of every window of that span};
+    \node[mlf=6.2cm] (normal) at (10.8,-9.2)
+      {\textbf{The normal of that vehicle}\\ median and interquartile spread of every channel, taken from the capture the scoring model was taught as normal};
+    \node[out=16.6cm] (vector) at (0.3,-11.6)
+      {\textbf{Thirty-three columns over that window:} eight mean shares, four intensity ratios, three shape ratios, eighteen plant deviations from the normal above. No column counts windows};
+
+    % 4 - frozen and fitted
+    \node[box=4.2cm] (examples) at (0.3,-13.62)
+      {\textbf{SQLite: examples}\\ the frozen vector, its provenance, and the detector version that scored it};
+    \node[box=3.9cm] (incident) at (5.2,-13.62)
+      {\textbf{One example per incident}\\ provisional while open, consolidated at resolution};
+    \node[mlf=3.9cm] (fit) at (9.6,-13.62)
+      {\textbf{Both mappers refitted}\\ \texttt{agv-fault-mapping}. The autoencoder is not retrained};
+    \node[warn=3.2cm] (ttl) at (14.0,-13.62)
+      {\textbf{Why it is frozen}\\ the log is bounded and the normal belongs to a model version};
+
+    % the two links that leave one band and enter the next, routed in the gap
+    \draw[arr, rounded corners=2pt] (epi.south) |- (2.1,-3.3) -- node[lab, above, pos=0.62] {the card is drawn} (get.north);
+    \draw[arr, rounded corners=2pt] (post.south) |- (1.9,-6.0) -- node[lab, above, pos=0.72] {\texttt{build}()} (span.north);
+
+    % band titles, over the links that cross them
+    \node[btitle, text=blue!55!black] at (17.25,-0.05) {1 \, Streaming: the source of truth is Redpanda};
+    \node[btitle, text=green!45!black] at (17.25,-3.45) {2 \, The operator page: the label is the only thing sent};
+    \node[btitle, text=orange!60!black] at (17.25,-6.15) {3 \, At the confirmation: one fixed window, from the service's own copy};
+    \node[btitle, text=violet!60!black] at (17.25,-13.05) {4 \, Frozen once, then fitted};
+
+    % edges
+    \draw[arr] (topic.east) -- (cons.west);
+    \draw[arr] (cons.east) -- (epi.west);
+    \draw[arr] (get.east) -- (post.west);
+    \draw[arr] (span.east) -- (peak.west);
+    \draw[arr] (peak.east) -- (win.west);
+    \draw[arr] (win.south) .. controls +(0,-0.7) and +(0,0.8) .. (vals.north);
+    \draw[arr] (win.south) .. controls +(0,-0.7) and +(0,0.8) .. (scores.north);
+    \draw[arr] (vals.south) .. controls +(0,-0.5) and +(0,0.6) .. (vector.north);
+    \draw[arr] (scores.south) .. controls +(0,-0.5) and +(0,0.6) .. (vector.north);
+    \draw[arr, draw=violet!70!black] (normal.south) .. controls +(0,-0.7) and +(0,0.7) ..
+      node[lab, right, pos=0.45] {deviation} (vector.north);
+    \draw[arr] (vector.south) -- node[lab, right, pos=0.35] {written once} (examples.north);
+    \draw[arr] (examples.east) -- (incident.west);
+    \draw[arr] (incident.east) -- (fit.west);
+    \draw[arr, dashed, draw=red!60!black] (ttl.north west) .. controls +(0,1.0) and +(1.1,0) .. (vector.east);
+  \end{tikzpicture}%
+  }%
+  \caption{The path a review takes through the platform. Fault review folds the scored events of one vehicle into an episode and logs each event, so the label of an operator triggers one read of that log rather than a computation over the aggregates. The window it measures is the logged window whose own span is centred on the highest score of the episode, and that one row carries both halves of the vector: the plant percentiles the detector measured over the samples it scored, and the score, class, thresholds and eight reconstruction shares of every window of the span. Both are expressed against the normal that the model version of the episode was taught as normal. The vector is frozen with its provenance before the two mappers are fitted again, because the log is kept for a bounded time and the normal travels with a model version.}
+  \label{fig:fault-review-labeling-flow}
+\end{figure}
+
+\section{Grafana Dashboards}
 \label{sec:arch_observability}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:grafana_implementation}.}
 
-The operator has to see the fleet while it is moving, and the score of the model on the same clock. QuestDB already holds those series, as decided in Section~\ref{subsec:bifurcated-storage}. A dashboard that issues SQL against that store was preferred to a second consumer of the bus: the panel is a query, and the streaming path is left unchanged when a chart is added or removed.
+Since anomalies have to be traceable, an observability system capable of tracking them was required. A purpose-built viewer was considered, but Grafana was judged to already provide what was asked of it, namely the display of these data in dashboards. Observability was settled together with the operational store of Section~\ref{subsec:bifurcated-storage}, with QuestDB decided, the needed layer could show the operator the anomalies by querying that store, so a dashboard that issues queries replaced a second consumer of the bus, and the streaming path is left unchanged when a chart is added or removed. Figure~\ref{fig:grafana-architecture} shows that path.
 
-Grafana is that surface. It connects to QuestDB with a read-only account, so a dashboard can select and cannot write. The boards are provisioned with the stack and refresh every few seconds. Five of them cover the prototype. Fleet Battery and Fleet Velocity follow the charge, the health, the electrical battery channels, and the linear and angular velocity of each vehicle. Fleet Powertrain Physics plots the motor and battery relations already computed by the simulator, so a fault that moves current, torque, or temperature is visible as a physical trace and not only as a score. Fleet Features shows the full Silver row, which is the table the model is trained on. AGV Anomaly Detection \& ML Inference shows the reconstruction error against the warning and anomaly levels of the production model, the class of each window, and the channels that dominate the error.
+\begin{figure}[H]
+  \centering
+  \resizebox{0.78\linewidth}{!}{%
+  \begin{tikzpicture}[font=\footnotesize]
+    \umlbasiccomponent[x=0, y=0, name=telegraf, width=9em]{Telegraf}
+    \umlbasiccomponent[x=5.0, y=0, name=questdb, width=9em]{QuestDB}
+    \umlbasiccomponent[x=10.0, y=0, name=grafana, width=9em]{Grafana}
+    \umldep[arg=ILP]{telegraf}{questdb}
+    \umldep[arg=SQL]{questdb}{grafana}
+  \end{tikzpicture}%
+  }
+  \caption{UML component view of the dashboards.}
+  \label{fig:grafana-architecture}
+\end{figure}
 
-A vehicle filter on the boards limits the traces to one serial. The page is the operational view of the pipeline. It does not score, store, or command a vehicle. How an operator opens each board is described in Appendix~\ref{app:user_manual}.
+Grafana connects to QuestDB with a read-only account, so a dashboard can select and cannot write. The boards are provisioned with the stack and refresh every few seconds. Three of them cover the prototype. Fleet Features - Canonical Per-Metric Overview gives every feature of the Silver row its own panel, with the vehicles overlaid, so a change in a single channel is read without separating it from a shared axis. Fleet Powertrain Physics plots the motor and battery relations already computed by the simulator, so a fault that moves current, torque, or temperature is visible as a physical trace and not only as a score. The third board is AGV Anomaly Detection \& ML Inference.
 
-\section{Supporting Utilities}
-\label{sec:arch_utilities}
+To read the plant at the level of a single vehicle, each board carries a Robot selector that narrows the traces to the chosen serial numbers, or leaves all of them. The boards are the operational view of the traces. They do not score, store, or command a vehicle. The plant itself, and the review of an episode, are opened on the digital twin, as described in Section~\ref{sec:arch_digital_twin} and Section~\ref{sec:arch_fault_review}. How an operator opens each board is described in Appendix~\ref{app:user_manual}.
+
+\section{Digital Twin}
+\label{sec:arch_digital_twin}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:utilities_implementation}.}
 
-The pipeline is sufficient to carry a message from a vehicle to a score. During development it became clear that it does not, by itself, make a factory scenario easy to run or easy to understand. There is no access to a real plant, and the records used to train the model have to come from a process that is as close as a simulation can get to one: vehicles that carry parts, wait, charge, and repeat, for long enough that the baseline is a working factory rather than a script of unrelated moves. Three tools were added for that reason. They simplify the tests and they make the use case visible. The signals the model learns remain those published by the simulator.
+Grafana draws the traces and the scores, and the plant itself has to be read from a layout, because there is no real shop floor to walk. That picture is part of judging whether the training data correspond to the intended use case. It is also part of checking a test. A mission that never completes, or a vehicle that never reaches its charger, is obvious on a layout and easy to miss in a log of orders.
 
-\subsection{Factory Orchestration with Node-RED}
-\label{subsec:arch_factory_orchestrator}
+The digital twin was added as that visualisation, and as the page from which the rest of the platform is opened. It is an observer of the plant. Poses, missions, and connection state are reconstructed from the VDA~5050 messages on the broker, and the view can also draw the stock and production events published for the supervision of the factory. The twin only subscribes. Vehicle commands remain outside it, so a change in the process appears in the twin because the messages change, and there is no second copy of the logic to keep aligned. The same page is the review view of Section~\ref{sec:arch_fault_review}: it asks fault review for the episodes and sends back the label the operator confirms, so the classification of an anomaly is entered from the twin. The twin contributes no sample to the training set, and it does not replace the simulator. Figure~\ref{fig:digital-twin-architecture} shows the twin, the broker, and fault review.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.72\linewidth}{!}{%
+  \begin{tikzpicture}[font=\footnotesize]
+    \umlbasiccomponent[x=0, y=0, name=mqtt, width=9em]{Mosquitto}
+    \umlbasiccomponent[x=10.2, y=0, name=review, width=10em]{Fault review}
+    \umlbasiccomponent[x=5.1, y=-3.2, name=twin, width=9em]{Digital twin}
+    \umldep[arg=plant]{mqtt}{twin}
+    \umldep[arg=episodes]{review}{twin}
+  \end{tikzpicture}%
+  }
+  \caption{UML component view of the digital twin. The twin reads the plant from Mosquitto and the episodes from fault review.}
+  \label{fig:digital-twin-architecture}
+\end{figure}
+
+By the time the factory and the twin were in place, opening the system meant a broker, the streaming stack, the lakehouse, the time-series store, the dashboards, the model registry, and the orchestrator. Each of those services has its own interface. Starting a session meant recalling which address opened which tool, and a service that had failed to come up was noticed only when a later step had nothing to read.
+
+That index was not given a second application. It is a view of the digital twin, opened from the same address as the plant. One page lists the services, links to each interface, and reports whether the service answers, so a test or a demonstration can reach any part of the system without a separate map of addresses.
+
+\section{Factory Orchestration}
+\label{sec:arch_factory}
+\textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:utilities_implementation}.}
+
+The pipeline is sufficient to carry a message from a vehicle to a score. During development it became clear that it does not, by itself, make a factory scenario easy to run. There is no access to a real plant, and the records used to train the model have to come from a process that is as close as a simulation can get to one: vehicles that carry parts, wait, charge, and repeat, for long enough that the baseline is a working factory rather than a script of unrelated moves. The signals the model learns remain those published by the simulator.
 
 The simulator accepts the orders a fleet controller would send. The first plan was to issue those orders directly, one mission after another, until the vehicles reproduced a small factory. Parts leave a production point, cross a warehouse, reach an assembly cell, and depart as a finished good, and each vehicle returns to charge when its battery requires it. That cycle is the context the training set has to contain. A model that has only seen a vehicle driving an empty route will treat an ordinary loaded trip, a pick, or a charge as a deviation.
 
-Putting the sequence into practice showed how laborious the plan was. Each test had to place every vehicle, release the next order only when the previous one had finished, watch the batteries, and then repeat the cycle for as long as a training capture needs. A fault trial meant repeating it under the same timing. The procedure was understandable, and it could not supply the hours of coherent operation the dataset requires.
+Putting the sequence into practice showed how laborious the plan was. Each test had to place every vehicle, release the next order only when the previous one had finished, watch the batteries, and then repeat the cycle for as long as a training capture needs. A fault trial meant repeating it under the same timing. Carried out by hand, the procedure took too long to supply the hours of coherent operation the dataset requires, and another way of running the factory had to be found.
 
-Node-RED was adopted as the master control of that factory. Stock, the role of each vehicle, the decision to dispatch a mission, and the decision to send a vehicle to charge are expressed as flows. The flows speak VDA~5050 orders and instant actions to the simulator, which is the same contract a real fleet controller would use, so the vehicles do not have a second, private interface for the simulation. Current, temperature, and battery state stay with the simulator. The orchestrator decides what the vehicle should do next, and the physics already modelled in the source system produce the telemetry. A fault is applied to the vehicle through that same control channel, which leaves the factory logic unchanged between a healthy capture and a faulty one. Extending a test is then a change in the flows, or a fault selected for one vehicle, rather than a new manual script.
-
-\subsection{Digital Twin of the Factory}
-\label{subsec:arch_digital_twin}
-
-Once the factory ran unattended, a different difficulty remained. The Node-RED flows are explicit: a reader can follow which message is sent when a stock level or a battery crosses a threshold. Following that graph still leaves the plant itself hard to picture. It does not show where a vehicle is, which aisle it is crossing, or whether a warehouse is filling. Without a real shop floor to walk, that picture is part of judging whether the training data correspond to the intended use case. It is also part of checking a test. A mission that never completes, or a vehicle that never reaches its charger, is obvious on a layout and easy to miss in a log of orders.
-
-The digital twin was added as a visualization of the factory the orchestrator already runs. It is an observer. Poses, missions, and connection state are reconstructed from the VDA~5050 messages on the broker, and the view can also draw the stock and production events the orchestrator publishes for its own supervision. The twin only subscribes. Vehicle commands and factory rules remain in Node-RED, so a change in the process appears in the twin because the messages change, and there is no second copy of the logic to keep aligned. The twin is a way to look at the automation during a test and during a demonstration. It contributes no sample to the training set, and it does not replace the simulator.
-
-\subsection{Platform Entry Point}
-\label{subsec:arch_platform_portal}
-
-By the time the factory and the twin were in place, opening the system meant a broker, the streaming stack, the lakehouse, the time-series store, the dashboards, the model registry, the orchestrator, and the twin. Each service has its own interface. Starting a session meant recalling which address opened which tool, and a service that had failed to come up was noticed only when a later step had nothing to read.
-
-A single entry point was placed in front of the platform. One page lists the services, links to each interface, and reports whether the service answers. From that page a test or a demonstration can reach any part of the system without a separate map of addresses. The page is a convenience for development and for showing the platform. The path from the vehicle to the anomaly score does not pass through it, and the pipeline runs whether or not the page is open.
+Node-RED was adopted as the master control of that factory. Stock, the role of each vehicle, the decision to dispatch a mission, and the decision to send a vehicle to charge are expressed as flows. The flows speak VDA~5050 orders and instant actions to the simulator, which is the same contract a real fleet controller would use, so the vehicles do not have a second, private interface for the simulation. Current, temperature, and battery state stay with the simulator. The orchestrator decides what the vehicle should do next, and the physics already modelled in the source system produce the telemetry. A fault is applied to the vehicle through that same control channel, which leaves the factory logic unchanged between a healthy capture and a faulty one. The digital twin of Section~\ref{sec:arch_digital_twin} watches that exchange and does not issue the orders.

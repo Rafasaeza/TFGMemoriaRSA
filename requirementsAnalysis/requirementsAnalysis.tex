@@ -2,9 +2,9 @@
 \chapter{Requirements Analysis and Specification}
 \label{chap:requirements_analysis}
 
-The requirements of the platform were fixed at the start of the project with the industrial partner, before the architecture was designed. This chapter records that catalogue. A functional requirement states a behaviour the system must provide. A non-functional requirement states a quality the system must satisfy while providing those behaviours. Each entry names the quality it relates to, a stable identifier, a title, the requirement statement, and its priority. Every requirement in this catalogue has priority \textbf{CORE}: it belongs to the agreed scope of the work. The use cases and sequence diagrams in this chapter show how those requirements are exercised. Architectural constraints are specified separately.
+The requirements of the platform were fixed at the start of the project with the industrial partner, before the architecture was designed. This chapter records that catalogue. A functional requirement states a behaviour the system must provide. A non-functional requirement states a quality the system must satisfy while providing those behaviours. Each entry names the quality it relates to, a stable identifier, a title, and the requirement statement. All of them belong to the agreed scope of the work. The use cases and sequence diagrams in this chapter show how those requirements are exercised. Architectural constraints are specified separately.
 
-\newcommand{\reqtable}[5]{%
+\newcommand{\reqtable}[4]{%
   \noindent
   \begin{tabularx}{\linewidth}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} X@{}}
     \toprule
@@ -12,271 +12,671 @@ The requirements of the platform were fixed at the start of the project with the
     Requirement ID & \texttt{#2} \\
     Title & #3 \\
     Description & #4 \\
-    Priority & #5 \\
     \bottomrule
   \end{tabularx}%
   \par\vspace{0.9em}%
 }
 
+
+\newenvironment{ucnum}{%
+  \begingroup
+  \setlength{\topsep}{0pt}\setlength{\partopsep}{0pt}\setlength{\parsep}{0pt}%
+  \setlength{\itemsep}{2pt}\setlength{\leftmargin}{1.6em}\setlength{\labelsep}{0.5em}%
+  \begin{enumerate}%
+}{%
+  \end{enumerate}\endgroup
+}
+
+\newenvironment{ucalt}{%
+  \begingroup
+  \setlength{\topsep}{0pt}\setlength{\partopsep}{0pt}\setlength{\parsep}{0pt}%
+  \setlength{\itemsep}{2pt}\setlength{\leftmargin}{2.6em}\setlength{\labelsep}{0.3em}%
+  \begin{itemize}%
+}{%
+  \end{itemize}\endgroup
+}
+
+\setlength{\LTpre}{2pt}\setlength{\LTpost}{6pt}
+
 \section{Functional Requirements}
 \label{sec:functional_requirements}
 
-Functional requirements describe what the platform must do with industrial telemetry, from ingestion to anomaly detection and visualization.
+Functional requirements describe what the platform must do with industrial telemetry, from ingestion to anomaly detection and visualisation.
 
-\reqtable{data ingestion}{FR-01}{Telemetry Ingestion}{The system shall be capable of receiving continuous streams of telemetry data from industrial devices.}{CORE}
+\reqtable{data ingestion}{FR-01}{Telemetry Ingestion}{The system shall be capable of receiving continuous streams of telemetry data from industrial devices.}
 
-\reqtable{interoperability}{FR-02}{Multi-Robot Support}{The system shall be capable of processing telemetry data originating from autonomous mobile robots (AMRs), automated guided vehicles (AGVs), and collaborative robots (cobots).}{CORE}
+\reqtable{interoperability}{FR-02}{Multi-Robot Support}{The system shall be capable of processing telemetry data originating from autonomous mobile robots (AMRs), automated guided vehicles (AGVs), and collaborative robots (cobots).}
 
-\reqtable{testability}{FR-03}{Data Simulation}{The system shall provide a mechanism for generating simulated telemetry data for development, testing, and validation purposes.}{CORE}
+\reqtable{testability}{FR-03}{Data Simulation}{The system shall provide a mechanism for generating simulated telemetry data for the development, testing, and validation of this project. A deployment against a real fleet receives the vehicles' own state and includes no simulation step.}
 
-\reqtable{data processing}{FR-04}{Data Processing}{The system shall support the processing and transformation of telemetry data before storage or consumption.}{CORE}
+\reqtable{data processing}{FR-04}{Data Processing}{The system shall process telemetry automatically once it has been ingested. The processing has three stages: the raw state, the derived features, and the inference step.}
 
-\reqtable{machine learning}{FR-05}{Feature Engineering}{The system shall support the generation and calculation of derived features for machine learning applications.}{CORE}
+\reqtable{machine learning}{FR-05}{Feature Engineering}{The system shall calculate derived features from the raw telemetry. The calculation is the feature stage of the automatic processing that follows ingestion, and it supplies the inference step.}
 
-\reqtable{anomaly detection}{FR-06}{Anomaly Detection}{The system shall detect anomalous behavior from incoming telemetry data.}{CORE}
+\reqtable{anomaly detection}{FR-06}{Anomaly Detection}{The system shall detect anomalous behaviour from incoming telemetry data.}
 
-\reqtable{anomaly detection}{FR-07}{Known Anomaly Classification}{The system shall allow detected anomalies to be classified as predefined known anomaly types.}{CORE}
+\reqtable{anomaly detection}{FR-07}{Known Anomaly Classification}{The system shall allow detected anomalies to be classified as predefined known anomaly types.}
 
-\reqtable{observability}{FR-08}{Alert Generation}{The system shall generate alerts when known anomalies are detected.}{CORE}
+\reqtable{machine learning}{FR-08}{Model Training}{The system shall allow an anomaly detection model to be trained on stored telemetry, and shall record the training run and its metrics.}
 
-\reqtable{persistence}{FR-09}{Historical Data Storage}{The system shall store telemetry data to enable historical analysis and traceability.}{CORE}
+\reqtable{persistence}{FR-09}{Historical Data Storage}{The system shall store in Apache Iceberg the result of each processing stage, so that the raw telemetry, the derived features, and the inference result remain available for historical inspection.}
 
-\reqtable{traceability}{FR-10}{Historical Data Access}{The system shall provide access to historical telemetry data for analysis and investigation purposes.}{CORE}
+\reqtable{traceability}{FR-10}{Historical Data Access}{The system shall provide access to historical telemetry data for analysis and investigation purposes.}
 
-\reqtable{observability}{FR-11}{Data Visualization}{The system shall provide visualization capabilities for telemetry data, detected anomalies, and system metrics.}{CORE}
+\reqtable{observability}{FR-11}{Data Visualisation}{The system shall provide visualisation capabilities for telemetry features and detected anomalies.}
 
-\reqtable{interoperability}{FR-12}{VDA 5050 Compatibility}{The system shall support the exchange of data using the VDA 5050 message format where applicable.}{CORE}
+\reqtable{interoperability}{FR-12}{VDA 5050 Compatibility}{The system shall connect a fleet only when that fleet exchanges state in the VDA 5050 message format. The condition is applied when the fleet is onboarded.}
 
 \section{Non-Functional Requirements}
 \label{sec:nonfunctional_requirements}
 
 Non-functional requirements constrain how the functional behaviour is built and operated. They cover the structure of the software, its ability to grow, and the qualities required to evaluate and maintain the anomaly detector.
 
-\reqtable{maintainability}{NFR-01}{Modularity}{The system shall follow a modular architecture that enables independent development, maintenance, and reuse of its components.}{CORE}
+\reqtable{maintainability}{NFR-01}{Modularity}{The system shall follow a modular architecture that enables independent development, maintenance, and reuse of its components.}
 
-\reqtable{scalability}{NFR-02}{Scalability}{The system shall be capable of handling increasing telemetry workloads without requiring significant architectural modifications.}{CORE}
+\reqtable{scalability}{NFR-02}{Scalability}{The system shall be capable of handling increasing telemetry workloads without requiring significant architectural modifications.}
 
-\reqtable{portability}{NFR-03}{Portability}{The system shall be deployable across different computing environments and operating systems.}{CORE}
+\reqtable{portability}{NFR-03}{Portability}{The system shall be deployable across different computing environments and operating systems.}
 
-\reqtable{reliability}{NFR-04}{Data Persistence}{The system shall ensure the reliable persistence of processed telemetry data.}{CORE}
+\reqtable{reliability}{NFR-04}{Data Persistence}{The system shall ensure the reliable persistence of processed telemetry data.}
 
-\reqtable{traceability}{NFR-05}{Historical Traceability}{The system shall support access to historical versions of stored data when required.}{CORE}
+\reqtable{extensibility}{NFR-06}{Extensibility}{The system shall allow the incorporation of new robot types, telemetry sources, and processing modules with minimal changes to the existing architecture.}
 
-\reqtable{extensibility}{NFR-06}{Extensibility}{The system shall allow the incorporation of new robot types, telemetry sources, and processing modules with minimal changes to the existing architecture.}{CORE}
+\reqtable{testability}{NFR-07}{Model Evaluation Capability}{The system shall support the evaluation of anomaly detection models using Detection Rate, False Positive Rate, and Detection Lead Time.}
 
-\reqtable{testability}{NFR-07}{Model Evaluation Capability}{The system shall support the evaluation of anomaly detection models using Detection Rate, False Positive Rate, and Detection Lead Time.}{CORE}
+\reqtable{maintainability}{NFR-08}{Maintainability}{The system shall allow individual components to be updated, replaced, or extended with minimal impact on the rest of the system.}
 
-\reqtable{maintainability}{NFR-08}{Maintainability}{The system shall allow individual components to be updated, replaced, or extended with minimal impact on the rest of the system.}{CORE}
-
-\reqtable{maintainability and extensibility}{NFR-09}{Maintainable Software Design}{The system shall be implemented following established software engineering principles, including SOLID, DRY, KISS, and Separation of Concerns. The overall architecture shall follow an Event-Driven Architecture, so that components stay modular, maintainable, extensible, and loosely coupled.}{CORE}
+\reqtable{maintainability and extensibility}{NFR-09}{Maintainable Software Design}{The system shall be implemented following established software engineering principles, including SOLID, DRY, KISS, and Separation of Concerns. The overall architecture shall follow an Event-Driven Architecture, so that components stay modular, maintainable, extensible, and loosely coupled.}
 
 \section{Use Cases}
 \label{sec:use_cases}
+The use cases below are the main paths of the platform, and the actors who take part in them. The fleet publishes its state. The ML engineer adapts the schemas of a fleet, trains the anomaly detector and promotes a model so that live scoring can load it. The operator watches the recent operation, inspects the stored history and classifies an anomaly once it has been detected. Processing, storage, publication and detection have no actor: the platform runs them after a message has been ingested.
 
-Four actors stand outside the platform. The \textbf{fleet} is an AGV or AMR that publishes its state. The \textbf{simulator} stands in for that fleet during development and produces the same kind of state message. The \textbf{operator} watches the fleet and investigates anomalies. The \textbf{ML engineer} trains and evaluates the detector. A dashed arrow marked \texttt{<<include>>} means the source use case is not complete without the target.
-
-\begin{figure}[htbp]
+Three paths follow from that. On the live path the fleet schemas are adapted, its state is ingested, the telemetry is processed and scored, and the operator sees the recent features and anomalies. On the historical path the operator reads what processing has stored. On the offline path the engineer trains a model on the stored features and promotes it, and detection uses the promoted model.
+\begin{figure}[H]
   \centering
   \resizebox{\linewidth}{!}{%
-  \begin{tikzpicture}[
-      uc/.style={ellipse, draw, fill=white, align=center, font=\footnotesize,
-                 inner sep=1pt, text width=2.45cm, minimum height=0.95cm},
-      include/.style={dashed, -{Stealth[open]}, shorten >=1pt, shorten <=1pt},
-      assoc/.style={draw},
-      ilab/.style={font=\scriptsize, fill=white, inner sep=1pt},
-      stick/.pic={
-        \draw (0,0) circle[radius=0.16];
-        \draw (0,-0.16) -- (0,-0.62);
-        \draw (-0.28,-0.34) -- (0.28,-0.34);
-        \draw (0,-0.62) -- (-0.22,-0.98);
-        \draw (0,-0.62) -- (0.22,-0.98);
-      }
-    ]
-    \draw[thick] (2.7,0.2) rectangle (14.5,13.3);
-    \node[anchor=north, font=\bfseries\footnotesize] at (8.6,13.15)
-      {Anomaly detection platform};
-
-    % Ingestion chain, one column, so include arrows stay vertical.
-    \node[uc] (uc2) at (4.7,11.7) {UC-02\\Simulate telemetry};
-    \node[uc] (uc1) at (4.7,9.5) {UC-01\\Ingest telemetry};
-    \node[uc] (uc3) at (4.7,7.3) {UC-03\\Engineer features};
-    \node[uc] (uc5) at (4.7,5.1) {UC-05\\Detect anomalies};
-    \node[uc] (uc6) at (4.7,2.9) {UC-06\\Classify anomaly};
-
-    \node[uc] (uc4) at (8.6,9.5) {UC-04\\Store history};
-    \node[uc] (uc8) at (12.2,9.5) {UC-08\\Visualize operations};
-    \node[uc] (uc9) at (12.2,7.3) {UC-09\\Inspect history};
-    \node[uc] (uc7) at (12.2,2.9) {UC-07\\Raise alert};
-    \node[uc] (uc10) at (8.6,0.9) {UC-10\\Train model};
-    \node[uc] (uc11) at (12.2,0.9) {UC-11\\Evaluate model};
-
-    \pic (fleet) at (0.9,10.1) {stick};
-    \node[align=center, font=\footnotesize, anchor=north] (fleetlab) at (0.9,8.9) {Fleet};
-    \pic (sim) at (0.9,12.3) {stick};
-    \node[align=center, font=\footnotesize, anchor=north] (simlab) at (0.9,11.1) {Simulator};
-    \pic (op) at (15.9,9.0) {stick};
-    \node[align=center, font=\footnotesize, anchor=north] (oplab) at (15.9,7.8) {Operator};
-    \pic (ml) at (15.9,1.5) {stick};
-    \node[align=center, font=\footnotesize, anchor=north] (mllab) at (15.9,0.3) {ML engineer};
-
-    \draw[assoc] (fleetlab.east) -- (uc1.west);
-    \draw[assoc] (simlab.east) -- (uc2.west);
-    \draw[assoc] (oplab.west) -- (uc8.east);
-    \draw[assoc] (oplab.west) -- (uc9.east);
-    \draw[assoc] (oplab.south) -- (15.35,2.9) -- (uc7.east);
-    \draw[assoc] (mllab.west) -- (uc11.east);
-    \draw[assoc] (mllab.west) -- (uc10.east);
-
-    \draw[include] (uc2) -- (uc1) node[ilab, midway, right] {include};
-    \draw[include] (uc1) -- (uc4) node[ilab, midway, above] {include};
-    \draw[include] (uc1) -- (uc3) node[ilab, midway, right] {include};
-    \draw[include] (uc3) -- (uc5) node[ilab, midway, right] {include};
-    \draw[include] (uc5) -- (uc6) node[ilab, midway, right] {include};
-    \draw[include] (uc6) -- (uc7) node[ilab, midway, above] {include};
-    \draw[include] (uc10) -- (uc9) node[ilab, midway, above, sloped] {include};
-    \draw[include] (uc11) -- (uc9) node[ilab, midway, right] {include};
+  \begin{tikzpicture}[font=\footnotesize]
+    \begin{umlsystem}{Anomaly detection platform}
+      \umlusecase[x=0, y=7.4, name=uc01, width=2.5cm]{UC-01 Adapt fleet schemas}
+      \umlusecase[x=5.4, y=7.4, name=uc07, width=2.5cm]{UC-07 Train anomaly model}
+      \umlusecase[x=10.8, y=7.4, name=uc08, width=2.5cm]{UC-08 Promote model}
+      \umlusecase[x=0, y=4.4, name=uc02, width=2.5cm]{UC-02 Ingest telemetry}
+      \umlusecase[x=5.4, y=4.4, name=uc09, width=2.5cm]{UC-09 Process telemetry}
+      \umlusecase[x=10.8, y=4.4, name=uc03, width=2.5cm]{UC-03 Detect anomalies}
+      \umlusecase[x=0, y=1.4, name=uc05, width=2.5cm]{UC-05 Visualise operations}
+      \umlusecase[x=5.4, y=1.4, name=uc10, width=2.5cm]{UC-10 Store in Iceberg}
+      \umlusecase[x=10.8, y=1.4, name=uc04, width=2.5cm]{UC-04 Classify anomaly}
+      \umlusecase[x=0, y=-1.6, name=uc11, width=2.5cm]{UC-11 Publish to event bus}
+      \umlusecase[x=5.4, y=-1.6, name=uc06, width=2.5cm]{UC-06 Inspect historical data}
+    \end{umlsystem}
+    \umlactor[x=-3.8, y=4.4, head=white]{Fleet}
+    \umlactor[x=5.4, y=11.2, head=white]{ML engineer}
+    \umlactor[x=5.4, y=-5.2, head=white]{Operator}
+    \umlassoc{Fleet}{uc02}
+    \umlassoc{ML engineer}{uc01}
+    \umlassoc{ML engineer}{uc07}
+    \umlassoc{ML engineer}{uc08}
+    \umlassoc{Operator}{uc05}
+    \umlassoc{Operator}{uc04}
+    \umlassoc{Operator}{uc06}
+    \umlrelation[stereo=requires, style={tikzuml dependency style}]{uc02}{uc01}
+    \umlrelation[stereo=requires, style={tikzuml dependency style}]{uc09}{uc02}
+    \umlinclude{uc09}{uc03}
+    \umlinclude{uc09}{uc10}
+    \umlinclude{uc09}{uc11}
+    \umlrelation[stereo=requires, style={tikzuml dependency style}]{uc04}{uc03}
+    \umlrelation[stereo=requires, style={tikzuml dependency style}]{uc05}{uc09}
+    \umlrelation[stereo=requires, style={tikzuml dependency style}]{uc06}{uc10}
+    \umlrelation[stereo=requires, style={tikzuml dependency style}, st:pos=0.82]{uc07}{uc10}
+    \umlrelation[stereo=requires, style={tikzuml dependency style}]{uc08}{uc07}
+    \umlrelation[stereo=requires, style={tikzuml dependency style}]{uc03}{uc08}
   \end{tikzpicture}%
   }
-  \caption{Use cases of the anomaly detection platform. Dashed arrows are \texttt{<<include>>} dependencies.}
+  \caption{Use cases and relationships from the anomaly-detection system}
   \label{fig:use-cases}
 \end{figure}
 
-Table~\ref{tab:use-case-trace} traces each use case to the actor who initiates it and to the requirements it covers. Included use cases are initiated by the actor of the including use case.
-
-\begin{table}[htbp]
-  \centering
-  \footnotesize
-  \caption{Use cases, primary actors, and related requirements.}
-  \label{tab:use-case-trace}
-  \begin{tabularx}{\linewidth}{@{}l X l l@{}}
+\vspace{0.4em}
+\noindent\textbf{UC-01 \textemdash\ Adapt Fleet Schemas}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
     \toprule
-    \textbf{ID} & \textbf{Use case} & \textbf{Actor} & \textbf{Requirements} \\
-    \midrule
-    UC-01 & Ingest telemetry & Fleet & FR-01, FR-02, FR-12 \\
-    UC-02 & Generate simulated telemetry & Simulator & FR-03 \\
-    UC-03 & Engineer features & Fleet & FR-04, FR-05 \\
-    UC-04 & Store historical telemetry & Fleet & FR-09 \\
-    UC-05 & Detect anomalies & Fleet & FR-06 \\
-    UC-06 & Classify anomaly & Fleet & FR-07 \\
-    UC-07 & Raise anomaly alert & Operator & FR-08 \\
-    UC-08 & Visualize operations & Operator & FR-11 \\
-    UC-09 & Inspect historical data & Operator, ML engineer & FR-10, NFR-05 \\
-    UC-10 & Train anomaly model & ML engineer & FR-06 \\
-    UC-11 & Evaluate detection model & ML engineer & NFR-07 \\
+    Use case ID & \texttt{UC-01} \\
+    Name & Adapt Fleet Schemas \\
+    Requirements & \texttt{FR-02}, \texttt{FR-12}, \texttt{NFR-06} \\
+    Actor & ML Engineer \\
+    Description & Adapt the system's data schemas to the features required by a new fleet. The fleet can be connected only when it exchanges state in the VDA 5050 format. \\
+    Trigger & The ML Engineer starts the schema adaptation for a new fleet. \\
+    Preconditions & \begin{ucnum}
+        \item A new fleet has been identified for integration.
+        \item The fleet exchanges its state in the VDA 5050 format.
+        \item The necessary sensor data is available in the expected input format.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The ML Engineer defines the features required for the new fleet.
+        \item The ML Engineer updates the schema contract with those features.
+        \item The system uses the updated schemas for ingestion, processing, and storage.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] The required features are already supported by the existing schemas. No modifications are necessary.
+        \item[A2:] The schema update is rejected. The system reports the error and keeps the previous schemas.
+        \item[A3:] The fleet does not exchange state in the VDA 5050 format. It cannot be connected, and the schema adaptation does not start.
+    \end{ucalt} \\
+    Postconditions & The relevant data schemas support the features required by the new fleet. \\
+    Included use cases & None \\
+    Extended use cases & None \\
     \bottomrule
-  \end{tabularx}
-\end{table}
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-02 \textemdash\ Ingest Telemetry}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-02} \\
+    Name & Ingest Telemetry \\
+    Requirements & \texttt{FR-01} \\
+    Actor & Fleet \\
+    Description & Receive telemetry data transmitted by fleet robots through MQTT messages. \\
+    Trigger & A robot is powered on and starts transmitting telemetry data. \\
+    Preconditions & \begin{ucnum}
+        \item The fleet onboarding process has been completed.
+        \item The MQTT broker and telemetry ingestion system are operational.
+        \item The robot is configured to communicate with the MQTT broker.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The robot establishes a connection with the MQTT broker.
+        \item The robot publishes telemetry messages to the configured MQTT topic.
+        \item The MQTT broker receives the messages.
+        \item The system makes the received telemetry available for downstream processing.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] The robot cannot establish a connection with the MQTT broker. Telemetry ingestion cannot begin.
+        \item[A2:] The MQTT connection is interrupted. Telemetry ingestion resumes when connectivity is restored and the robot publishes new messages.
+    \end{ucalt} \\
+    Postconditions & The telemetry messages have been successfully received and are available for downstream processing. \\
+    Included use cases & None \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-09 \textemdash\ Process Telemetry}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-09} \\
+    Name & Process Telemetry \\
+    Requirements & \texttt{FR-04}, \texttt{FR-05} \\
+    Actor & None (automated system process) \\
+    Description & Process ingested telemetry automatically, in three stages: the raw state, the derived features, and the inference step. Each stage is stored through UC-10, the derived features and the inference result are published through UC-11, and the inference step is UC-03. \\
+    Trigger & UC-02: Ingest Telemetry has made a telemetry message available. \\
+    Preconditions & \begin{ucnum}
+        \item A telemetry message has been ingested through UC-02: Ingest Telemetry.
+        \item The processing stages are operational.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The system takes the ingested raw state.
+        \item The system stores the raw state through UC-10: Store in Iceberg.
+        \item The system calculates the derived features from the raw state.
+        \item The system stores the derived features through UC-10: Store in Iceberg.
+        \item The system publishes the derived features through UC-11: Publish to Event Bus.
+        \item The system performs UC-03: Detect Anomalies on the derived features.
+        \item The system stores the inference result through UC-10: Store in Iceberg.
+        \item The system publishes the inference result through UC-11: Publish to Event Bus.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] The raw state cannot be read. Processing does not start.
+        \item[A2:] The feature calculation fails. The raw state has already been stored, and the feature and inference stages do not run.
+        \item[A3:] Inference cannot be performed. The raw state and the derived features have been stored and the features have been published, and the inference result is not produced.
+        \item[A4:] The event bus is unavailable. The stage result has been stored, and it is not published.
+    \end{ucalt} \\
+    Postconditions & The raw state, the derived features, and the inference result are stored in Apache Iceberg, and the derived features and the inference result are published on the event bus, provided every stage completes. \\
+    Included use cases & UC-03: Detect Anomalies; UC-10: Store in Iceberg; UC-11: Publish to Event Bus. \\
+    Dependencies & UC-02: Ingest Telemetry. \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-10 \textemdash\ Store in Iceberg}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-10} \\
+    Name & Store in Iceberg \\
+    Requirements & \texttt{FR-09} \\
+    Actor & None (automated system process) \\
+    Description & Write the result of one processing stage to Apache Iceberg. UC-09 invokes this use case at the end of the raw stage, the feature stage, and the inference stage. \\
+    Trigger & A processing stage has produced a result: the raw state, the derived features, or the inference result. \\
+    Preconditions & \begin{ucnum}
+        \item Apache Iceberg is operational and accessible.
+        \item The stage result is available to be written.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The system receives the result of the processing stage.
+        \item The system appends the result to the corresponding Iceberg table.
+        \item The stored result becomes available for later inspection.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Iceberg is unavailable or the write fails. The stage result is not stored, and the system reports the error.
+    \end{ucalt} \\
+    Postconditions & The result of that processing stage is stored in Apache Iceberg and can be inspected through UC-06: Inspect Historical Data. \\
+    Included use cases & None \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-11 \textemdash\ Publish to Event Bus}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-11} \\
+    Name & Publish to Event Bus \\
+    Requirements & \texttt{FR-04} \\
+    Actor & None (automated system process) \\
+    Description & Publish a processed result on the event bus. UC-09 invokes this use case for the derived features and for the inference result, so that UC-05 can read them. \\
+    Trigger & A processing stage has produced the derived features or the inference result. \\
+    Preconditions & \begin{ucnum}
+        \item The event bus is operational.
+        \item The processed result is available to be published.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The system receives the processed result.
+        \item The system publishes the result on the event bus.
+        \item The published result becomes available to consumers, including UC-05: Visualise Operations.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] The event bus is unavailable or the publication fails. The result is not published, and the system reports the error.
+    \end{ucalt} \\
+    Postconditions & The processed result is available on the event bus. \\
+    Included use cases & None \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-03 \textemdash\ Detect Anomalies}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-03} \\
+    Name & Detect Anomalies \\
+    Requirements & \texttt{FR-06} \\
+    Actor & None (automated system process) \\
+    Description & Continuously analyse robot telemetry using a trained machine learning model to identify anomalous behaviour based on reconstruction error. \\
+    Trigger & New telemetry data becomes available for anomaly detection. \\
+    Preconditions & \begin{ucnum}
+        \item A trained anomaly detection model has been registered in MLflow.
+        \item The model is available for inference.
+        \item Telemetry data is available in the required feature format.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The system receives telemetry data for evaluation.
+        \item The system processes the data using the trained ML model.
+        \item The model calculates the reconstruction error (MSE).
+        \item The system compares the reconstruction error against the anomaly threshold.
+        \item If the MSE exceeds the threshold, the system labels the observation as anomalous.
+        \item The system makes the detection result available for subsequent processing.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] The reconstruction error does not exceed the threshold. The observation is considered non-anomalous.
+        \item[A2:] The ML model is unavailable or inference fails. The system cannot evaluate the observation.
+    \end{ucalt} \\
+    Postconditions & The evaluated telemetry observation has been assigned an anomaly detection result. \\
+    Included use cases & None \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-05 \textemdash\ Visualise Operations}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-05} \\
+    Name & Visualise Operations \\
+    Requirements & \texttt{FR-11} \\
+    Actor & Operator \\
+    Description & Allow the operator to monitor fleet operations by visualising extracted telemetry features and detected anomalies from the last seven days. \\
+    Trigger & The operator opens the observability application. \\
+    Preconditions & \begin{ucnum}
+        \item The observability application is operational.
+        \item UC-09: Process Telemetry has processed the telemetry and made the result available for visualisation.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The operator opens the observability application.
+        \item The system retrieves operational data from the last seven days.
+        \item The system displays the available fleet information.
+        \item The operator selects the information to visualise.
+        \item The system displays the corresponding data.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Operational Data. The operator selects the operational data view. The system displays the features extracted from the robots. This view requires UC-09: Process Telemetry.
+        \item[A2:] Detected Anomalies. The operator selects the anomaly view. The system displays anomalies detected during the last seven days. This view requires UC-09: Process Telemetry.
+        \item[A3:] No Data Available. No data is available for the selected period. The system displays an empty state.
+    \end{ucalt} \\
+    Postconditions & The requested operational data or detected anomalies have been displayed to the operator. \\
+    Included use cases & None \\
+    Dependencies & UC-09: Process Telemetry. \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-04 \textemdash\ Classify Anomaly}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-04} \\
+    Name & Classify Anomaly \\
+    Requirements & \texttt{FR-07} \\
+    Actor & Operator \\
+    Description & Allow the operator to review detected anomalies, confirm or modify their classifications, and identify false positives. Operator feedback is used to automatically retrain the anomaly classifier through a human-in-the-loop approach. \\
+    Trigger & The operator selects a detected anomaly for review. \\
+    Preconditions & \begin{ucnum}
+        \item An anomaly has been detected by UC-03: Detect Anomalies.
+        \item The anomaly is available for review in the system.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The operator selects a detected anomaly.
+        \item The system displays the anomaly information and its current classification, if available.
+        \item The operator reviews the anomaly and its associated telemetry data.
+        \item The operator confirms the suggested classification or assigns a new label.
+        \item The system stores the operator's feedback.
+        \item The system initiates the classifier training process using the available labelled data.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Unknown anomaly. The system displays the anomaly as unknown, and the operator assigns a new label.
+        \item[A2:] Incorrect classification. The operator rejects the suggested classification and assigns a different label.
+        \item[A3:] False positive. The operator identifies the detection as a false positive. The system records this feedback and initiates classifier retraining.
+        \item[A4:] No trained classifier available. The system displays the anomaly as unknown, allowing the operator to provide the first labelled examples.
+        \item[A5:] No label assigned. The operator leaves the anomaly without providing feedback. No retraining is initiated.
+    \end{ucalt} \\
+    Postconditions & The operator's classification decision is stored. If a label has been confirmed or assigned, the labelled anomaly becomes available for classifier training. \\
+    Included use cases & None \\
+    Dependencies & UC-03: Detect Anomalies. Classification starts only after an anomaly has been detected. \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-06 \textemdash\ Inspect Historical Data}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-06} \\
+    Name & Inspect Historical Data \\
+    Requirements & \texttt{FR-10} \\
+    Actor & Operator \\
+    Description & Allow the operator to inspect historical robot telemetry, extracted features, and detected anomalies stored in the Data Lakehouse for long-term analysis. \\
+    Trigger & The operator accesses the historical data inspection functionality. \\
+    Preconditions & \begin{ucnum}
+        \item The Data Lakehouse is operational and accessible.
+        \item UC-10: Store in Iceberg has stored the raw telemetry, the derived features, or the inference result that the operator asks to inspect.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The operator accesses the historical data inspection functionality.
+        \item The operator selects the type of data to inspect.
+        \item The operator specifies the desired historical period.
+        \item The system retrieves the corresponding data from the Data Lakehouse.
+        \item The system displays the requested historical information.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Raw Telemetry. The operator selects raw telemetry data received from the robots.
+        \item[A2:] Extracted Features. The operator selects the processed features extracted from robot telemetry.
+        \item[A3:] Detected Anomalies. The operator selects historical anomaly detection records.
+        \item[A4:] No Data Available. No historical records match the selected criteria. The system displays an empty result.
+        \item[A5:] Data Retrieval Failure. The Data Lakehouse is unavailable or the query fails. The system reports the error.
+    \end{ucalt} \\
+    Postconditions & The requested historical data has been retrieved and displayed to the operator. \\
+    Included use cases & None \\
+    Dependencies & UC-10: Store in Iceberg. \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-07 \textemdash\ Train Anomaly Detection Model}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-07} \\
+    Name & Train Anomaly Detection Model \\
+    Requirements & \texttt{FR-08} \\
+    Actor & ML Engineer \\
+    Description & Allow the ML Engineer to train an anomaly detection model using selected telemetry data and track the training results and performance metrics through the MLOps platform. \\
+    Trigger & The ML Engineer initiates the model training process. \\
+    Preconditions & \begin{ucnum}
+        \item UC-10: Store in Iceberg has stored the derived features used for training.
+        \item The training environment and MLOps platform are operational.
+        \item A supported model architecture is available for selection.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The ML Engineer selects the dataset for training.
+        \item The ML Engineer selects the anomaly detection model architecture.
+        \item The ML Engineer initiates training through a command.
+        \item The system executes the training process using the selected configuration.
+        \item The system records the training results and performance metrics in the MLOps platform.
+        \item The ML Engineer accesses the recorded results and metrics.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Invalid Training Data. The selected dataset is missing, incomplete, or incompatible with the model requirements. The training process cannot proceed.
+        \item[A2:] Training Failure. An error occurs during training. The process terminates and the failure is reported.
+        \item[A3:] MLOps Logging Failure. The training completes, but the results or metrics cannot be recorded in the MLOps platform.
+    \end{ucalt} \\
+    Postconditions & The trained model and its associated training results and metrics are available through the MLOps platform, provided the training and logging processes complete successfully. \\
+    Included use cases & None \\
+    Dependencies & UC-10: Store in Iceberg. \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-08 \textemdash\ Promote Model to Production}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-08} \\
+    Name & Promote Model to Production \\
+    Requirements & \texttt{NFR-08} \\
+    Actor & ML Engineer \\
+    Description & Allow the ML Engineer to promote a registered anomaly detection model to production by assigning the production label in MLflow, making it available for inference. \\
+    Trigger & The ML Engineer decides to promote a model version and changes its production designation in MLflow. \\
+    Preconditions & \begin{ucnum}
+        \item A trained model version is available in the MLflow Model Registry.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The ML Engineer accesses the MLflow Model Registry.
+        \item The ML Engineer selects the model version to promote.
+        \item The ML Engineer assigns the production designation to the selected version.
+        \item MLflow updates the model's production reference.
+        \item The inference system retrieves the designated model when loading its production model.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Model Already in Production. The selected model is already designated as the production version. No changes are required.
+        \item[A2:] Promotion Failure. The production designation cannot be updated. The system reports the error.
+        \item[A3:] Previous Production Model. Another model version is currently designated for production. The production reference is updated to point to the newly selected version.
+    \end{ucalt} \\
+    Postconditions & The selected model version is designated as production in MLflow and is available for subsequent inference model loading. \\
+    Included use cases & None \\
+    Dependencies & UC-07: Train Anomaly Detection Model (a trained and registered model must exist). \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
 
 \section{Sequence Diagrams}
 \label{sec:sequence_diagrams}
 
-The sequence diagrams follow the three collaborations that realize the use cases: bringing a vehicle state into the platform, scoring that stream while it is live, and producing the model that the scoring step loads. Messages are asynchronous except where a participant waits for a result.
+The sequence diagrams follow the five collaborations that realise the use cases: adapting the schemas of a fleet, bringing a vehicle state through processing, detection and visualisation, classifying a detected anomaly, reading the stored history, and producing the model that live scoring loads. Messages are asynchronous except where a participant waits for a result.
 
-\subsection{Telemetry ingestion}
-\label{subsec:sd-ingestion}
+\subsection{Schema adaptation}
+\label{subsec:sd-schema}
 
-UC-01, UC-02, UC-03, and UC-04 share one path. The simulator is shown because it is the fleet source used in this project. A real vehicle would publish the same VDA~5050 state to the broker.
+UC-01 is the schema change that lets a new fleet be connected. The fleet must already exchange state in the VDA~5050 format. The ML engineer writes the features of that fleet into the schema contract, and the generator turns that contract into the schemas used by Spark, Telegraf, QuestDB and Grafana.
 
-\begin{figure}[htbp]
+\begin{figure}[H]
   \centering
   \resizebox{\linewidth}{!}{%
-  \begin{tikzpicture}[>=stealth, font=\footnotesize]
-    \node[draw, align=center, minimum width=2.05cm, minimum height=0.75cm] (sim) at (0,0) {Simulator};
-    \node[draw, align=center, minimum width=2.05cm, minimum height=0.75cm] (mqtt) at (3.1,0) {MQTT broker};
-    \node[draw, align=center, minimum width=2.05cm, minimum height=0.75cm] (tg) at (6.2,0) {Telegraf};
-    \node[draw, align=center, minimum width=2.05cm, minimum height=0.75cm] (rp) at (9.3,0) {Redpanda};
-    \node[draw, align=center, minimum width=2.05cm, minimum height=0.75cm] (sp) at (12.4,0) {Spark};
-
-    \foreach \p in {sim,mqtt,tg,rp,sp}
-      \draw[dashed] (\p.south) -- (\p.south |- 0,-7.4);
-
-    \draw[->] (sim.south |- 0,-1.3) -- (mqtt.south |- 0,-1.3)
-      node[midway, above, font=\scriptsize] {VDA 5050 state};
-    \draw[->] (mqtt.south |- 0,-2.3) -- (tg.south |- 0,-2.3)
-      node[midway, above, font=\scriptsize] {deliver state};
-    \draw[->] (tg.south |- 0,-3.3) -- (rp.south |- 0,-3.3)
-      node[midway, above, font=\scriptsize] {\texttt{fleet-vda5050-state}};
-    \draw[->] (rp.south |- 0,-4.3) -- (sp.south |- 0,-4.3)
-      node[midway, above, font=\scriptsize] {micro-batch};
-    \draw[->] (sp.south |- 0,-5.2) -- ++(0.85,0) -- ++(0,-0.55)
-      node[midway, right, font=\scriptsize, align=left] {append Bronze\\and Silver} -- ++(-0.85,0);
-    \draw[->] (sp.south |- 0,-6.5) -- (rp.south |- 0,-6.5)
-      node[midway, above, font=\scriptsize] {\texttt{fleet-features}};
+  \begin{tikzpicture}
+    \begin{umlseqdiag}
+      \umlactor[no ddots]{Engineer}
+      \umlobject[no ddots, x=2.6]{Contract}
+      \umlobject[no ddots, x=5.2]{Generator}
+      \umlobject[no ddots, x=7.8]{Spark}
+      \umlobject[no ddots, x=10.4]{Telegraf}
+      \umlobject[no ddots, x=13.0]{QuestDB}
+      \umlobject[no ddots, x=15.6]{Grafana}
+      \begin{umlcall}[op={update features}, type=asynchron]{Engineer}{Contract}\end{umlcall}
+      \begin{umlcall}[op={generate contracts}, type=asynchron]{Engineer}{Generator}\end{umlcall}
+      \begin{umlcall}[op={read contract}, type=synchron, return={feature list}]{Generator}{Contract}\end{umlcall}
+      \begin{umlcall}[op={Spark schema}, type=asynchron]{Generator}{Spark}\end{umlcall}
+      \begin{umlcall}[op={bridge schema}, type=asynchron]{Generator}{Telegraf}\end{umlcall}
+      \begin{umlcall}[op={table schema}, type=asynchron]{Generator}{QuestDB}\end{umlcall}
+      \begin{umlcall}[op=dashboard, type=asynchron]{Generator}{Grafana}\end{umlcall}
+    \end{umlseqdiag}
   \end{tikzpicture}%
   }
-  \caption{Ingestion of a vehicle state, persistence in the lakehouse, and publication of curated features.}
+  \caption{Adaptation of the fleet schema contract and generation of the schemas used downstream.}
+  \label{fig:sd-schema}
+\end{figure}
+
+\subsection{Ingestion, processing, detection and visualisation}
+\label{subsec:sd-ingestion}
+
+UC-02, UC-09, UC-10, UC-11, UC-03 and UC-05 are one live path. The fleet publishes a VDA~5050 state, and Telegraf carries that state from MQTT into Redpanda. In this project the simulator is the fleet source, which is the role of FR-03, and a real vehicle would publish the same state. Spark reads the ingested topic, stores the raw state and the derived features in Iceberg, and publishes the features. The scoring job is also a Spark job: it scores the features, publishes the result and stores it in Iceberg. Telegraf then copies the published features and anomaly results into QuestDB. That path, from the published state to QuestDB, repeats for each VDA~5050 state. Grafana shows the recent rows when the operator opens a dashboard. The production model that scoring loads is the one promoted in the training path.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}
+    \begin{umlseqdiag}
+      \umlactor[no ddots]{Fleet}
+      \umlobject[no ddots, x=2.8]{MQTT}
+      \umlobject[no ddots, x=5.6]{Telegraf}
+      \umlobject[no ddots, x=8.4]{Redpanda}
+      \umlobject[no ddots, x=11.2]{Spark}
+      \umlobject[no ddots, x=14.0]{Iceberg}
+      \umlobject[no ddots, x=16.8]{Scoring}
+      \umlobject[no ddots, x=19.6]{QuestDB}
+      \umlobject[no ddots, x=22.4]{Grafana}
+      \umlactor[no ddots, x=25.2]{Operator}
+      \begin{umlfragment}[type=loop, label={each VDA 5050 state}]
+        \begin{umlcall}[op={publish state}, type=asynchron, dt=20]{Fleet}{MQTT}\end{umlcall}
+        \begin{umlcall}[op={deliver state}, type=asynchron, dt=10]{MQTT}{Telegraf}\end{umlcall}
+        \begin{umlcall}[op={state topic}, type=asynchron, dt=10]{Telegraf}{Redpanda}\end{umlcall}
+        \begin{umlcall}[op={read state}, type=asynchron, dt=10]{Redpanda}{Spark}\end{umlcall}
+        \begin{umlcall}[op={store raw state}, type=asynchron, dt=10]{Spark}{Iceberg}\end{umlcall}
+        \begin{umlcall}[op={store features}, type=asynchron, dt=10]{Spark}{Iceberg}\end{umlcall}
+        \begin{umlcall}[op={publish features}, type=asynchron, dt=10]{Spark}{Redpanda}\end{umlcall}
+        \begin{umlcall}[op={read features}, type=asynchron, dt=10]{Redpanda}{Scoring}\end{umlcall}
+        \begin{umlcall}[op={publish anomalies}, type=asynchron, dt=10]{Scoring}{Redpanda}\end{umlcall}
+        \begin{umlcall}[op={store inference}, type=asynchron, dt=10]{Scoring}{Iceberg}\end{umlcall}
+        \begin{umlcall}[op={read features}, type=asynchron, dt=10]{Redpanda}{Telegraf}\end{umlcall}
+        \begin{umlcall}[op={read anomalies}, type=asynchron, dt=10]{Redpanda}{Telegraf}\end{umlcall}
+        \begin{umlcall}[op={write recent rows}, type=asynchron, dt=10]{Telegraf}{QuestDB}\end{umlcall}
+      \end{umlfragment}
+      \begin{umlcall}[op={open dashboard}, type=asynchron, dt=16]{Operator}{Grafana}\end{umlcall}
+      \begin{umlcall}[op={query recent data}, type=synchron, dt=16]{Grafana}{QuestDB}\end{umlcall}
+      \begin{umlcall}[op={show dashboard}, type=asynchron, dt=12]{Grafana}{Operator}\end{umlcall}
+    \end{umlseqdiag}
+  \end{tikzpicture}%
+  }
+  \caption{Live path from a vehicle state to the operator dashboard, with storage in Iceberg and publication on the event bus.}
   \label{fig:sd-ingestion}
 \end{figure}
 
-\subsection{Real-time anomaly scoring}
-\label{subsec:sd-inference}
+\subsection{Classify anomaly}
+\label{subsec:sd-classify}
 
-UC-05, UC-06, UC-07, and UC-08 continue from the feature topic. The inference job loads the production model, scores the windows, and publishes the result. The operator does not call the model. The operator reads the alert through the dashboard.
+UC-04 starts only after UC-03 has published a detection. Fault review consumes \texttt{fleet-anomalies} and keeps a copy of every window it consumes, so the seconds a review is measured over are read from that copy and not from the store the boards query. The digital twin is a page of that service: it asks for the pending episodes and for the readings of one of them, and it sends back only the label the operator chose. When a label arrives, fault review measures the analysis window, which is the scored window whose own span is centred on the worst window of the episode, writes each plant channel as a deviation from the normal the scoring model was taught as normal, an artefact it reads once per model version from MLflow, and freezes the resulting vector with its provenance before the relevance and fault mappers are fitted again. A window the copy no longer holds, or a vehicle that capture does not know, refuses the confirmation rather than measuring other seconds. If the operator leaves the episode without feedback, the fit is not started.
 
-\begin{figure}[htbp]
+\begin{figure}[H]
   \centering
   \resizebox{\linewidth}{!}{%
-  \begin{tikzpicture}[>=stealth, font=\footnotesize]
-    \node[draw, align=center, minimum width=2.05cm, minimum height=0.75cm] (rp) at (0,0) {Redpanda};
-    \node[draw, align=center, minimum width=2.05cm, minimum height=0.75cm] (inf) at (3.15,0) {Inference};
-    \node[draw, align=center, minimum width=2.05cm, minimum height=0.75cm] (mlf) at (6.3,0) {MLflow};
-    \node[draw, align=center, minimum width=2.05cm, minimum height=0.75cm] (qdb) at (9.45,0) {QuestDB};
-    \node[draw, align=center, minimum width=2.05cm, minimum height=0.75cm] (gf) at (12.6,0) {Grafana};
-
-    \foreach \p in {rp,inf,mlf,qdb,gf}
-      \draw[dashed] (\p.south) -- (\p.south |- 0,-8.6);
-
-    \draw[->] (rp.south |- 0,-1.2) -- (inf.south |- 0,-1.2)
-      node[midway, above, font=\scriptsize] {\texttt{fleet-features}};
-    \draw[->] (inf.south |- 0,-2.2) -- (mlf.south |- 0,-2.2)
-      node[midway, above, font=\scriptsize] {resolve production};
-    \draw[->] (mlf.south |- 0,-3.2) -- (inf.south |- 0,-3.2)
-      node[midway, above, font=\scriptsize] {model and scaler};
-    \draw[->] (inf.south |- 0,-4.1) -- ++(0.9,0) -- ++(0,-0.7)
-      node[midway, right, font=\scriptsize, align=left] {window, scale,\\classify} -- ++(-0.9,0);
-    \draw[->] (inf.south |- 0,-5.6) -- (rp.south |- 0,-5.6)
-      node[midway, above, font=\scriptsize] {\texttt{fleet-anomalies}};
-    \draw[->] (rp.south |- 0,-6.6) -- (qdb.south |- 0,-6.6)
-      node[midway, above, font=\scriptsize] {Telegraf};
-    \draw[->] (gf.south |- 0,-7.6) -- (qdb.south |- 0,-7.6)
-      node[midway, above, font=\scriptsize] {query scores};
+  \begin{tikzpicture}
+    \tikzumlset{call dt=5, call padding=1.8}
+    \begin{umlseqdiag}
+      \umlobject[no ddots, x=0]{Redpanda}
+      \umlobject[no ddots, x=4.6]{Review}
+      \umlobject[no ddots, x=9.2, stereo=database]{Store}
+      \umlobject[no ddots, x=13.8]{Twin}
+      \umlactor[no ddots, x=18.4]{Operator}
+      \umlobject[no ddots, x=23.0]{MLflow}
+      \begin{umlcall}[op={\texttt{fleet-anomalies}}, type=asynchron]{Redpanda}{Review}\end{umlcall}
+      \begin{umlcall}[op={log window}, type=asynchron]{Review}{Store}\end{umlcall}
+      \begin{umlcall}[dt=19, op={\texttt{GET /api/episodes}}, type=synchron, return={episodes}]{Twin}{Review}\end{umlcall}
+      \begin{umlcall}[dt=5, op={show episode}, type=asynchron]{Twin}{Operator}\end{umlcall}
+      \begin{umlcall}[op={open readings}, type=asynchron]{Operator}{Twin}\end{umlcall}
+      \begin{umlcall}[dt=6, op={\texttt{GET /readings}}, type=synchron, return={percentiles}]{Twin}{Review}\end{umlcall}
+      \begin{umlfragment}[type=alt, label={the answer}, inner xsep=14, inner ysep=2]
+        \begin{umlcall}[dt=15, op={confirm label}, type=asynchron]{Operator}{Twin}\end{umlcall}
+        \begin{umlcall}[dt=8, op={\texttt{POST /confirm}}, type=synchron, return={incident}]{Twin}{Review}\end{umlcall}
+        \begin{umlcall}[op={read window}, type=synchron, return={plant percentiles}]{Review}{Store}\end{umlcall}
+        \begin{umlcall}[dt=6, op={read normal\textunderscore reference}, type=synchron, return={centre, spread}]{Review}{MLflow}\end{umlcall}
+        \begin{umlcall}[op={freeze vector}, type=asynchron]{Review}{Store}\end{umlcall}
+        \begin{umlcall}[op={refit mappers}, type=asynchron]{Review}{MLflow}\end{umlcall}
+        \umlfpart[{no window}]
+        \begin{umlcall}[dt=8, op={refuse}, type=asynchron]{Review}{Twin}\end{umlcall}
+        \umlfpart[{no answer}]
+        \begin{umlcallself}[dt=8, op={the fit is not started}]{Review}\end{umlcallself}
+      \end{umlfragment}
+    \end{umlseqdiag}
   \end{tikzpicture}%
   }
-  \caption{Live scoring of \texttt{fleet-features} and delivery of the result to the operator dashboard.}
-  \label{fig:sd-inference}
+  \caption{Review of a detected anomaly. The twin only talks to the review service over HTTP, the window a vector is measured over comes from the copy the service made as it consumed the scored windows, and the normal a channel is measured against comes from the model version that scored the episode.}
+  \label{fig:sd-classify}
+\end{figure}
+
+\subsection{Inspect historical data}
+\label{subsec:sd-history}
+
+UC-06 reads what UC-10 has stored. The operator chooses the raw state, the derived features or the inference history, and a period. Iceberg resolves the table, and the rows come from the files kept for that table.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.92\linewidth}{!}{%
+  \begin{tikzpicture}
+    \begin{umlseqdiag}
+      \umlactor[no ddots]{Operator}
+      \umlobject[no ddots, x=3.4]{Iceberg}
+      \umlobject[no ddots, x=6.8]{MinIO}
+      \begin{umlcall}[op={table and period}, type=asynchron]{Operator}{Iceberg}\end{umlcall}
+      \begin{umlcall}[op={read table files}, type=synchron, return={stored rows}]{Iceberg}{MinIO}\end{umlcall}
+      \begin{umlcall}[op={historical result}, type=asynchron]{Iceberg}{Operator}\end{umlcall}
+    \end{umlseqdiag}
+  \end{tikzpicture}%
+  }
+  \caption{Inspection of a stored table over a historical period.}
+  \label{fig:sd-history}
 \end{figure}
 
 \subsection{Model training and promotion}
 \label{subsec:sd-training}
 
-UC-09, UC-10, and UC-11 are the offline path. The engineer reads a Silver snapshot, and the training run registers a new model version. Scoring picks up that version only after it is marked for production.
+UC-07 and UC-08 are the offline path. Training reads the Silver features that UC-10 has stored, and the run records its metrics and registers a model version in MLflow. The engineer promotes that version, and the Spark scoring job loads it the next time it resolves the production model.
 
-\begin{figure}[htbp]
+\begin{figure}[H]
   \centering
-  \resizebox{0.92\linewidth}{!}{%
-  \begin{tikzpicture}[>=stealth, font=\footnotesize]
-    \node[draw, align=center, minimum width=2.2cm, minimum height=0.75cm] (eng) at (0,0) {ML engineer};
-    \node[draw, align=center, minimum width=2.2cm, minimum height=0.75cm] (trn) at (3.6,0) {Training};
-    \node[draw, align=center, minimum width=2.2cm, minimum height=0.75cm] (ice) at (7.2,0) {Iceberg};
-    \node[draw, align=center, minimum width=2.2cm, minimum height=0.75cm] (mlf) at (10.8,0) {MLflow};
-
-    \foreach \p in {eng,trn,ice,mlf}
-      \draw[dashed] (\p.south) -- (\p.south |- 0,-7.6);
-
-    \draw[->] (eng.south |- 0,-1.3) -- (trn.south |- 0,-1.3)
-      node[midway, above, font=\scriptsize] {start run};
-    \draw[->] (trn.south |- 0,-2.3) -- (ice.south |- 0,-2.3)
-      node[midway, above, font=\scriptsize] {read Silver snapshot};
-    \draw[->] (ice.south |- 0,-3.3) -- (trn.south |- 0,-3.3)
-      node[midway, above, font=\scriptsize] {\texttt{fleet\_features}};
-    \draw[->] (trn.south |- 0,-4.2) -- ++(0.95,0) -- ++(0,-0.7)
-      node[midway, right, font=\scriptsize, align=left] {window, scale,\\train} -- ++(-0.95,0);
-    \draw[->] (trn.south |- 0,-5.7) -- (mlf.south |- 0,-5.7)
-      node[midway, above, font=\scriptsize] {register version};
-    \draw[->] (eng.south |- 0,-6.7) -- (mlf.south |- 0,-6.7)
-      node[midway, above, font=\scriptsize] {promote production};
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}
+    \begin{umlseqdiag}
+      \umlactor[no ddots]{Engineer}
+      \umlobject[no ddots, x=3.0]{Training}
+      \umlobject[no ddots, x=6.0]{Iceberg}
+      \umlobject[no ddots, x=9.0]{MLflow}
+      \umlobject[no ddots, x=12.0]{Scoring}
+      \begin{umlcall}[op={start run}, type=asynchron]{Engineer}{Training}\end{umlcall}
+      \begin{umlcall}[op={read Silver features}, type=synchron, dt=4]{Training}{Iceberg}\end{umlcall}
+      \begin{umlcall}[op={metrics and model}, type=asynchron]{Training}{MLflow}\end{umlcall}
+      \begin{umlcall}[op={promote production}, type=asynchron]{Engineer}{MLflow}\end{umlcall}
+      \begin{umlcall}[op={resolve production}, type=synchron, return={promoted model}]{Scoring}{MLflow}\end{umlcall}
+    \end{umlseqdiag}
   \end{tikzpicture}%
   }
-  \caption{Offline training on the Silver history and promotion of the model used for live scoring.}
+  \caption{Training on the stored Silver features and promotion of the model used for live scoring.}
   \label{fig:sd-training}
 \end{figure}
