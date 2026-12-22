@@ -374,7 +374,7 @@ Three paths follow from that. On the live path the fleet schemas are adapted, it
     Name & Classify Anomaly \\
     Requirements & \texttt{FR-07} \\
     Actor & Operator \\
-    Description & Allow the operator to review detected anomalies, confirm or modify their classifications, and identify false positives. Operator feedback is used to automatically retrain the anomaly classifier through a human-in-the-loop approach. \\
+    Description & Allow the operator to review detected anomalies, confirm or modify their classifications, and identify false positives. Two questions are answered here that the detector does not answer: whether the reading is a real fault, and which fault it is. The answer is what the two mappers learn from, through a human-in-the-loop approach; it does not retrain the detection model. \\
     Trigger & The operator selects a detected anomaly for review. \\
     Preconditions & \begin{ucnum}
         \item An anomaly has been detected by UC-03: Detect Anomalies.
@@ -386,16 +386,16 @@ Three paths follow from that. On the live path the fleet schemas are adapted, it
         \item The operator reviews the anomaly and its associated telemetry data.
         \item The operator confirms the suggested classification or assigns a new label.
         \item The system stores the operator's feedback.
-        \item The system initiates the classifier training process using the available labelled data.
+        \item The system refits the relevance and fault mappers on the examples it now holds. The detection model is not refitted.
     \end{ucnum} \\
     Alternative flows & \begin{ucalt}
         \item[A1:] Unknown anomaly. The system displays the anomaly as unknown, and the operator assigns a new label.
         \item[A2:] Incorrect classification. The operator rejects the suggested classification and assigns a different label.
-        \item[A3:] False positive. The operator identifies the detection as a false positive. The system records this feedback and initiates classifier retraining.
+        \item[A3:] False positive. The operator identifies the detection as a false positive. The system records this feedback and refits the relevance mapper, which is the one that learns that a reading of this kind is not a fault.
         \item[A4:] No trained classifier available. The system displays the anomaly as unknown, allowing the operator to provide the first labelled examples.
-        \item[A5:] No label assigned. The operator leaves the anomaly without providing feedback. No retraining is initiated.
+        \item[A5:] No label assigned. The operator leaves the anomaly without providing feedback. No refit is initiated.
     \end{ucalt} \\
-    Postconditions & The operator's classification decision is stored. If a label has been confirmed or assigned, the labelled anomaly becomes available for classifier training. \\
+    Postconditions & The operator's classification decision is stored. If a label has been confirmed or assigned, it becomes an example for the mapper of that question to learn from. \\
     Included use cases & None \\
     Dependencies & UC-03: Detect Anomalies. Classification starts only after an anomaly has been detected. \\
     Extended use cases & None \\
@@ -592,7 +592,7 @@ UC-02, UC-09, UC-10, UC-11, UC-03 and UC-05 are one live path. The fleet publish
 \subsection{Classify anomaly}
 \label{subsec:sd-classify}
 
-UC-04 starts only after UC-03 has published a detection. Fault review consumes \texttt{fleet-anomalies} and keeps a copy of every window it consumes, so the seconds a review is measured over are read from that copy and not from the store the boards query. The digital twin is a page of that service: it asks for the pending episodes and for the readings of one of them, and it sends back only the label the operator chose. When a label arrives, fault review measures the analysis window, which is the scored window whose own span is centred on the worst window of the episode, writes each plant channel as a deviation from the normal the scoring model was taught as normal, an artefact it reads once per model version from MLflow, and freezes the resulting vector with its provenance before the relevance and fault mappers are fitted again. A window the copy no longer holds, or a vehicle that capture does not know, refuses the confirmation rather than measuring other seconds. If the operator leaves the episode without feedback, the fit is not started.
+UC-04 is where a detection becomes a decision. Two questions are answered here, and neither of them belongs to the detector: whether the reading is a fault the plant has to attend to or a false positive, and, if it is a fault, what it is called. UC-04 starts only after UC-03 has published a detection. Fault review consumes \texttt{fleet-anomalies} and keeps a copy of every window it consumes, so the seconds a review is measured over are read from that copy and not from the store the boards query. The digital twin is a page of that service: it asks for the pending episodes and for the readings of one of them, and it sends back only the label the operator chose. When a label arrives, fault review measures the analysis window, which is the scored window whose own span is centred on the worst window of the episode, writes each plant channel as a deviation from the normal the scoring model was taught as normal, an artefact it reads once per model version from MLflow, and freezes the resulting vector with its provenance before the relevance and fault mappers are fitted again. A window the copy no longer holds, or a vehicle that capture does not know, refuses the confirmation rather than measuring other seconds. If the operator leaves the episode without feedback, the fit is not started.
 
 \begin{figure}[H]
   \centering
@@ -614,7 +614,7 @@ UC-04 starts only after UC-03 has published a detection. Fault review consumes \
       \begin{umlcall}[dt=6, op={\texttt{GET /readings}}, type=synchron, return={percentiles}]{Twin}{Review}\end{umlcall}
       \begin{umlfragment}[type=alt, label={the answer}, inner xsep=14, inner ysep=2]
         \begin{umlcall}[dt=15, op={confirm label}, type=asynchron]{Operator}{Twin}\end{umlcall}
-        \begin{umlcall}[dt=8, op={\texttt{POST /confirm}}, type=synchron, return={incident}]{Twin}{Review}\end{umlcall}
+        \begin{umlcall}[dt=8, op={\texttt{POST /confirm}}, type=synchron, return={label}]{Twin}{Review}\end{umlcall}
         \begin{umlcall}[op={read window}, type=synchron, return={plant percentiles}]{Review}{Store}\end{umlcall}
         \begin{umlcall}[dt=6, op={read normal\textunderscore reference}, type=synchron, return={centre, spread}]{Review}{MLflow}\end{umlcall}
         \begin{umlcall}[op={freeze vector}, type=asynchron]{Review}{Store}\end{umlcall}

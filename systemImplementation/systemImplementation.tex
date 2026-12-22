@@ -46,7 +46,7 @@ A container reaches another service by the Docker name of that service, and that
     \item \texttt{mqtt-net} is the MQTT network. The simulator, Mosquitto, the factory orchestrator and Telegraf join it, because the vehicles, the orders and the bridge all speak to the broker. The digital twin container joins it as well: the browser reads the plant on the published WebSocket port, while the container proxies the services catalogue to the health probe, and the probe joins this network to check Mosquitto.
     \item \texttt{redpanda-net} is the Kafka network of the Redpanda broker. The broker, \texttt{redpanda-init}, Redpanda Console, Telegraf and the Spark jobs that read or write a topic join it. Fault review joins it to consume \texttt{fleet-anomalies}. The digital twin joins it so that the same proxy can reach fault review, which is not attached to \texttt{mqtt-net}.
     \item \texttt{lakehouse-net} is the analytical store. MinIO, the bucket initialisation, the Iceberg REST catalog and the PostgreSQL database that holds the catalog pointers join it, together with the Spark jobs that commit a table, the maintenance job, and the training container that reads the Silver table.
-    \item \texttt{questdb-net} is the operational store. QuestDB, \texttt{questdb-init}, Telegraf and Grafana join it. Fault review joins it to read the recent telemetry of an episode.
+    \item \texttt{questdb-net} is the operational store. QuestDB, \texttt{questdb-init}, Telegraf and Grafana join it. Fault review does not join it: a review is measured over the copy of the windows the service itself consumed, so no part of a review reads a store that expires.
     \item \texttt{ml-net} is the network of the model registry. MLflow, the training container, the evaluation container and the inference job join it. Fault review joins it to record a mapper fit.
 \end{itemize}
 
@@ -524,3 +524,11 @@ The built page offers that view beside the plant, at the same host port. The lis
     \item \textbf{Fault Review} --- the episode service, whose page is the twin.
 \end{itemize}
 The view polls that API, shows whether the service answered and how long the probe took, and opens the external address in a new view. Adding a service is an entry in that list. The probe does not start, stop, or configure anything it reports.
+
+\section{Fault Review Implementation}
+\label{sec:fault_review_implementation}
+\textit{Architectural counterpart: Chapter~\ref{chap:system_architecture}, Section~\ref{sec:arch_fault_review}.}
+
+The service \texttt{fault-review} is a FastAPI application with one SQLite database and no external store of its own. It consumes \texttt{fleet-anomalies} on \texttt{redpanda-net} and folds every window into an episode of its vehicle: the aggregates a card is drawn from, and one copy of each window it consumed, which is where the analysis window of a later review is measured. A confirmation measures that copy, writes the resulting vector once together with how it was measured, and refits \texttt{agv-relevance-mapper} and \texttt{agv-fault-mapper} in the experiment \texttt{agv-fault-mapping}, reached on \texttt{ml-net}. The detector is not refitted and its experiment is not written to.
+
+The review itself is a view of the digital twin, which reaches this service over HTTP: it asks for the pending episodes and for the readings of one of them, and posts back the label the operator chose. The same view reads \texttt{/api/learning/report}, which reports what each mapper has learned and the share of readings it answered at all. An incident is opened from an episode rather than from a detection, and it carries the episodes that belong to it, the maintenance recorded against it, and the example the fault mapper learns from.

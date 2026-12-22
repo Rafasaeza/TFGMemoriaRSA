@@ -15,7 +15,7 @@ This chapter describes the architecture of the platform as six modules. Figure~\
     \item \textbf{Visualisation.} Grafana draws the recent traces from QuestDB. The digital twin draws the plant from MQTT and shows the episodes that fault review has grouped.
 \end{itemize}
 
-Each later section opens one of those modules. Figure~\ref{fig:streaming-integration-architecture} is the ingestion path. Figure~\ref{fig:spark-streaming-pipeline} is the Spark path into Iceberg. Figure~\ref{fig:ml-subsystem-architecture} is detection. Figure~\ref{fig:fault-review-architecture} is classification after a review. Figure~\ref{fig:fault-review-labeling-flow} is what one confirmation reads. Figure~\ref{fig:grafana-architecture} is the dashboard path. Figure~\ref{fig:digital-twin-architecture} is the plant page. Section~\ref{sec:arch_digital_twin} describes the page from which an episode is classified and the other interfaces are opened. Section~\ref{sec:arch_factory} describes the Node-RED process that keeps the simulated plant running. The path from a vehicle to a score does not depend on those pages being open.
+Each later section opens one of those modules. Figure~\ref{fig:streaming-integration-architecture} is the ingestion path. Figure~\ref{fig:spark-streaming-pipeline} is the Spark path into Iceberg. Figure~\ref{fig:ml-subsystem-architecture} is detection. Figure~\ref{fig:fault-review-architecture} is classification after a review. Figure~\ref{fig:grafana-architecture} is the dashboard path. Figure~\ref{fig:digital-twin-architecture} is the plant page. Section~\ref{sec:arch_digital_twin} describes the page from which an episode is classified and the other interfaces are opened. Section~\ref{sec:arch_factory} describes the Node-RED process that keeps the simulated plant running. The path from a vehicle to a score does not depend on those pages being open.
 
 \begin{figure}[H]
   \centering
@@ -549,8 +549,9 @@ Anomaly & score $>$ anomaly & worse than every healthy validation window of the 
 
 \section{Fault Review and Classification}
 \label{sec:arch_fault_review}
+\textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:fault_review_implementation}.}
 
-A score on \texttt{fleet-anomalies} says that a window reconstructed poorly. It does not say whether the operator accepts that window as a fault, or what the fault should be called. Those two questions are answered after the detection, and they are answered by two mappers that are not the autoencoder. The relevance mapper learns whether a reviewed episode is a real problem or a false positive. The fault mapper learns the name of a fault, and only after the episode has been accepted as relevant. With no confirmed example, both mappers answer that the case is unknown.
+A score on \texttt{fleet-anomalies} says that a window reconstructed poorly. It does not say whether the operator accepts that window as a fault, or what the fault should be called. Those two questions are answered after the detection, and they are answered by two mappers that are not the autoencoder. The relevance mapper learns whether a reviewed episode is a real problem or a false positive. The fault mapper learns the name of a fault, and only after the episode has been accepted as relevant. With no confirmed example, both mappers answer that the case is unknown. The same answer is given when a reading falls outside every example a mapper holds, since a name is proposed only inside the distance its own class defines. A reading declined is therefore not a reading named wrongly, and the service reports the share of readings it answered beside the scores earned on those, because the same precision means one thing at a share of 95 per cent and another at 5.
 
 Fault review is the component that keeps that record. It consumes \texttt{fleet-anomalies}, opens an episode on the first suspicious or anomalous window of a vehicle, and closes the episode after a run of normal windows. The episodes are stored in SQLite. The digital twin is the page on which the operator confirms a label or marks a false positive. A confirmation is written back to fault review, and the two mappers are fitted again on the examples of the detector currently in use. The fit is recorded in the MLflow experiment \texttt{agv-fault-mapping}. The detector experiment is left unchanged, because a review does not retrain the autoencoder. If the operator leaves the episode without a label, the fit is not started. Figure~\ref{fig:fault-review-architecture} shows that path.
 
@@ -578,113 +579,7 @@ Fault review is the component that keeps that record. It consumes \texttt{fleet-
   \label{fig:fault-review-architecture}
 \end{figure}
 
-Fault review keeps two kinds of row: the aggregates of each episode, which is what a card and a consolidation are drawn from, and one copy of every window it consumed, which is what a vector is measured from. Figure~\ref{fig:fault-review-labeling-flow} follows that measurement. The window that is measured is the scored window whose own span is centred on the highest score of the episode, where the score only fixes a centre: an event summarises the samples it scored, which end where its own score was written, so the event that measured the seconds around the peak is the one whose span is centred on them, and a span centred further than a quarter of the window away is refused rather than renamed. That one copy carries both halves of the vector, since it holds the median and the two tails of every plant channel over the samples the model scored together with the score, the class, the two thresholds and the nine error shares the detector published. Every percentile is then written as a deviation from the normal of that vehicle, an artefact the model version that scored the episode publishes beside its scaler, so no column of the vector carries the factory offset of the machine that produced it, and no column counts how many windows the episode held. No part of this read touches the operational store the boards query: the one fact a review needed beyond the event bus was that normal, and it travels with the model. The copy of the windows is itself kept for a bounded time, which is why the vector is written once, at the confirmation, and is never rebuilt from a live source afterwards.
-
-\begin{figure}[H]
-  \centering
-  \resizebox{0.98\linewidth}{!}{%
-  \begin{tikzpicture}[
-    font=\footnotesize,
-    arr/.style={-{Stealth[length=2.4mm]}, draw=black!60, thick},
-    lab/.style={font=\tiny, align=center, inner sep=1pt, fill=white, rounded corners=1pt},
-    band/.style={draw=#1, rounded corners=3pt, line width=0.9pt},
-    btitle/.style={font=\small\bfseries, anchor=north east, inner sep=2.5pt,
-                   fill=white, rounded corners=1.5pt},
-    box/.style={draw=black!45, rounded corners=2pt, align=left, inner sep=4pt,
-                font=\scriptsize, text width=#1, anchor=north west},
-    box/.default=3.6cm,
-    log/.style={box=#1, fill=orange!12, draw=orange!75!black},
-    log/.default=3.6cm,
-    mlf/.style={box=#1, fill=violet!10, draw=violet!70!black},
-    mlf/.default=3.6cm,
-    out/.style={box=#1, fill=cyan!12, draw=cyan!60!black},
-    out/.default=3.6cm,
-    warn/.style={box=#1, fill=red!8, draw=red!60!black},
-    warn/.default=3.6cm,
-  ]
-    % bands, drawn first so that the boxes sit on top of them
-    \draw[band=blue!45, fill=blue!4]  (0,0) rectangle (17.4,-3.2);
-    \draw[band=green!50!black, fill=green!4] (0,-3.4) rectangle (17.4,-5.9);
-    \draw[band=orange!70!black, fill=orange!5] (0,-6.1) rectangle (17.4,-12.8);
-    \draw[band=violet!70!black, fill=violet!4] (0,-13.0) rectangle (17.4,-15.45);
-
-    % 1 - streaming
-    \node[out=3.9cm]  (topic) at (0.3,-0.62)
-      {\textbf{\texttt{fleet-anomalies}}\\ Redpanda. One event per scored window: the class, the score, the two thresholds, the nine error shares, the plant percentiles of that window};
-    \node[box=3.9cm]  (cons) at (4.8,-0.62)
-      {\textbf{Fault review consumer}\\ folds the events of one vehicle into an episode and logs each event};
-    \node[box=3.9cm]  (epi) at (9.3,-0.62)
-      {\textbf{SQLite}\\ \textit{episodes}: counts, share sums, peak class, review state. \textit{window\_log}: one row per scored event};
-    \node[warn=3.3cm] (nostore) at (13.8,-0.62)
-      {\textbf{What is not kept}\\ the samples themselves. The log holds what the detector measured over them, not the samples};
-
-    % 2 - the page
-    \node[box=3.6cm] (get) at (0.3,-4.02)
-      {\textbf{\texttt{GET /api/episodes}}\\ the pending card: shares, readings, suggestion};
-    \node[box=3.6cm] (post) at (4.6,-4.02)
-      {\textbf{\texttt{POST \ldots/confirm}}\\ accept with a name, or false alarm};
-    \node[box=8.2cm] (onlylabel) at (8.9,-4.02)
-      {\textbf{The label is the only thing sent}\\ the vector is not in the request and is not derived from the aggregates};
-
-    % 3 - the read
-    \node[box=3.2cm] (span) at (0.3,-6.75)
-      {\textbf{Episode spans}\\ read from SQLite};
-    \node[log=3.6cm] (peak) at (4.5,-6.75)
-      {\textbf{Worst window}\\ the highest score of the logged windows. Only a centre};
-    \node[box=3.2cm] (win) at (8.9,-6.75)
-      {\textbf{Analysis window}\\ the logged window whose own span is centred there};
-    \node[warn=4.0cm] (short) at (12.9,-6.75)
-      {\textbf{It is refused, not moved}\\ a span centred further than a quarter of the window, a missing channel or too few samples};
-    \node[log=4.4cm] (vals) at (0.3,-9.2)
-      {\textbf{Plant percentiles}\\ median, p05 and p95 of each channel, as the detector measured them over its own samples};
-    \node[log=4.4cm] (scores) at (5.5,-9.2)
-      {\textbf{Detector rows}\\ score, class, thresholds and the nine shares of every window of that span};
-    \node[mlf=6.2cm] (normal) at (10.8,-9.2)
-      {\textbf{The normal of that vehicle}\\ median and interquartile spread of every channel, taken from the capture the scoring model was taught as normal};
-    \node[out=16.6cm] (vector) at (0.3,-11.6)
-      {\textbf{Thirty-four columns over that window:} nine mean shares, four intensity ratios, three shape ratios, eighteen plant deviations from the normal above. No column counts windows};
-
-    % 4 - frozen and fitted
-    \node[box=4.2cm] (examples) at (0.3,-13.62)
-      {\textbf{SQLite: examples}\\ the frozen vector, its provenance, and the detector version that scored it};
-    \node[box=3.9cm] (incident) at (5.2,-13.62)
-      {\textbf{One example per incident}\\ provisional while open, consolidated at resolution};
-    \node[mlf=3.9cm] (fit) at (9.6,-13.62)
-      {\textbf{Both mappers refitted}\\ \texttt{agv-fault-mapping}. The autoencoder is not retrained};
-    \node[warn=3.2cm] (ttl) at (14.0,-13.62)
-      {\textbf{Why it is frozen}\\ the log is bounded and the normal belongs to a model version};
-
-    % the two links that leave one band and enter the next, routed in the gap
-    \draw[arr, rounded corners=2pt] (epi.south) |- (2.1,-3.3) -- node[lab, above, pos=0.62] {the card is drawn} (get.north);
-    \draw[arr, rounded corners=2pt] (post.south) |- (1.9,-6.0) -- node[lab, above, pos=0.72] {\texttt{build}()} (span.north);
-
-    % band titles, over the links that cross them
-    \node[btitle, text=blue!55!black] at (17.25,-0.05) {1 \, Streaming: the source of truth is Redpanda};
-    \node[btitle, text=green!45!black] at (17.25,-3.45) {2 \, The operator page: the label is the only thing sent};
-    \node[btitle, text=orange!60!black] at (17.25,-6.15) {3 \, At the confirmation: one fixed window, from the service's own copy};
-    \node[btitle, text=violet!60!black] at (17.25,-13.05) {4 \, Frozen once, then fitted};
-
-    % edges
-    \draw[arr] (topic.east) -- (cons.west);
-    \draw[arr] (cons.east) -- (epi.west);
-    \draw[arr] (get.east) -- (post.west);
-    \draw[arr] (span.east) -- (peak.west);
-    \draw[arr] (peak.east) -- (win.west);
-    \draw[arr] (win.south) .. controls +(0,-0.7) and +(0,0.8) .. (vals.north);
-    \draw[arr] (win.south) .. controls +(0,-0.7) and +(0,0.8) .. (scores.north);
-    \draw[arr] (vals.south) .. controls +(0,-0.5) and +(0,0.6) .. (vector.north);
-    \draw[arr] (scores.south) .. controls +(0,-0.5) and +(0,0.6) .. (vector.north);
-    \draw[arr, draw=violet!70!black] (normal.south) .. controls +(0,-0.7) and +(0,0.7) ..
-      node[lab, right, pos=0.45] {deviation} (vector.north);
-    \draw[arr] (vector.south) -- node[lab, right, pos=0.35] {written once} (examples.north);
-    \draw[arr] (examples.east) -- (incident.west);
-    \draw[arr] (incident.east) -- (fit.west);
-    \draw[arr, dashed, draw=red!60!black] (ttl.north west) .. controls +(0,1.0) and +(1.1,0) .. (vector.east);
-  \end{tikzpicture}%
-  }%
-  \caption{The path a review takes through the platform.}
-  \label{fig:fault-review-labeling-flow}
-\end{figure}
+Fault review keeps two kinds of row: the aggregates of each episode, which is what a card and a consolidation are drawn from, and one copy of every window it consumed, which is what a vector is measured from. The window that is measured is the scored window whose own span is centred on the highest score of the episode, where the score only fixes a centre: an event summarises the samples it scored, which end where its own score was written, so the event that measured the seconds around the peak is the one whose span is centred on them, and a span centred further than a quarter of the window away is refused rather than renamed. That one copy carries both halves of the vector, since it holds the median and the two tails of every plant channel over the samples the model scored together with the score, the class, the two thresholds and the nine error shares the detector published. Every percentile is then written as a deviation from the normal of that vehicle, an artefact the model version that scored the episode publishes beside its scaler, so no column of the vector carries the factory offset of the machine that produced it, and no column counts how many windows the episode held. No part of this read touches the operational store the boards query: the one fact a review needed beyond the event bus was that normal, and it travels with the model. The copy of the windows is itself kept for a bounded time, which is why the vector is written once, at the confirmation, and is never rebuilt from a live source afterwards.
 
 \section{Grafana Dashboards}
 \label{sec:arch_observability}
