@@ -5,32 +5,34 @@
 \section{Conclusions}
 \label{sec:conclusions}
 
-This project has designed and built a platform that detects anomalous behaviour in automatically guided vehicles and gives that behaviour a name, and it leaves a working base on which further monitoring and maintenance work can stand. The path runs end to end and runs unattended: the simulator publishes VDA~5050 state, Telegraf carries it to the broker, three streaming jobs write Bronze, Silver and Gold in the lakehouse, the last of them scoring each window with the model the registry serves, the boards display the score, and the operator reviews what was flagged.
+This project has enabled the design and implementation of a comprehensive platform for the detection and classification of anomalous behaviour in Automated Guided Vehicles (AGVs), establishing a technological foundation for the development of future industrial monitoring and maintenance solutions.
 
-The work was not approached as a modelling exercise on its own. The objectives of Chapter~\ref{chap:introduction} demanded the whole chain, and the effort went into it in proportion: the telemetry had to be generated, carried, cleansed, validated, partitioned, stored, versioned, served and displayed before a score meant anything at all. Most of the work lies in those stages rather than in the network that produces the score, and most of what was learned lies there too.
+Rather than focusing exclusively on the development of machine learning models, this work has addressed the problem from a comprehensive perspective, covering the different stages required to build a system of this kind: from industrial telemetry acquisition and processing to data storage, analysis, and anomaly detection.
 
-The most relevant part of the design is the human-in-the-loop mechanism. Fault review folds the scored windows of one vehicle into an episode, and the operator opens that episode on the digital twin to confirm a label or to mark a false positive. A confirmed example is written back to the review store, and the two mappers are fitted again on the examples the detector currently in use has produced, with the fit recorded in MLflow. The autoencoder is not retrained by a review: the detector keeps its own history, and what the review changes is the reading of a score, not the score. In that form the platform keeps the automatic detection and the knowledge of the people who know the plant on the same record, and the interpretation of an anomaly has somewhere to grow.
+One of the most significant aspects of the project has been the integration of a human-in-the-loop learning mechanism, through which operators can review detected anomalous behaviours and provide information about their relevance and potential classification. This approach complements automatic anomaly detection with operator knowledge, providing a foundation for progressively improving the interpretation of identified anomalies.
 
-The limitations of that result are known. The simulation models a production cell with five vehicles, five injected faults, several channels and their noise, and it obeys the protocol of the standard. It is not a plant. A real installation carries the environmental conditions of the hall, components worn by use, a variety of operations that no scenario list exhausts, and the interaction between systems that changes what a signal means. None of that is reproduced here in full.
+Nevertheless, it is important to acknowledge the limitations of the work carried out. Although the developed simulation environment incorporates different operational behaviours, sensors, and sources of noise, it cannot fully reproduce the complexity of a real industrial facility. In a factory, numerous variables related to environmental conditions, component health, operational characteristics, and interactions between different systems influence vehicle behaviour. These factors are difficult to represent comprehensively through simulation.
 
-For the same reason the measurements of Chapter~\ref{chap:testing_evaluation} do not carry over to real vehicles. Nothing in this project shows that a model fitted on the capture of the simulated fleet keeps its performance on a vehicle in service. Used in production, the detector would first need an evaluation on data representative of the conditions it would meet there.
+For this reason, the results obtained in the simulated environment do not guarantee that the trained models will maintain the same performance when applied to real vehicles. Their use in a production environment would require further evaluation using data representative of actual operating conditions.
 
-That limitation does not void the architecture or the approach. The platform is a structure that can be pointed at one industrial case: the same stages would collect and process the operational data of real equipment, and the same training and evaluation path would consume it. The transfer is a change of source and of the contract that names its channels, not a rebuild, because the pieces are joined by published interfaces and the meaning of the vehicle's traffic comes from a standard rather than from this project.
+However, this limitation does not invalidate the developed architecture or the proposed approach. The project establishes an infrastructure that could be adapted to a specific industrial use case, enabling the collection and processing of real operational data and its subsequent use for training and evaluating anomaly detection models.
+
+To move in this direction, a preliminary study of the vehicle characteristics, available sensors, operating modes, and potential degradation mechanisms to be identified would be necessary. Based on this analysis, a data acquisition strategy could be developed to build a sufficiently representative training dataset and evaluate different machine learning models under real operating conditions.
+
+One of the main remaining challenges is precisely the acquisition of data representative of normal vehicle operation. Anomaly detection models based on learning nominal behaviour depend heavily on the quality and representativeness of the data used during training.
+
+In an industrial environment, these data may contain noise, outliers, operational variations, and even behaviours associated with degradation processes that have not yet been identified. Therefore, it would be necessary to investigate preprocessing, filtering, and normalization techniques appropriate to the characteristics of each signal. However, these techniques alone cannot guarantee that the data correspond to healthy operating conditions, since anomalous behaviour may exhibit statistical characteristics similar to those of normal operation.
+
+Consequently, another fundamental challenge is to establish mechanisms for assessing the quality of training data and reducing the risk of incorporating degraded behaviours into the reference model.
+
+Furthermore, several research directions remain open, including the evaluation of models under real operating conditions, improvements in anomaly classification through operator involvement, and the study of the temporal evolution of anomalous behaviours.
+
+Although some of these aspects could not be fully addressed due to time constraints, further development of the project is envisaged, using the results and experience gained as a starting point for future research and improvements.
 
 \section{Future Work}
 \label{sec:future_work}
 
-The conclusions above are set against the objectives of Chapter~\ref{chap:introduction}. What is missing is fixed by the scope of the prototype and is recorded here so that the work left is explicit. Two of the items concern the evidence behind the detector, and the rest concern what the platform would need in order to be operated.
-
-\subsection{A capture from real vehicles}
-\label{subsec:future_real_capture}
-
-The detector was fitted on the capture of the simulated fleet, and the simulator cannot reproduce a plant. The first step towards one is a study of the concrete case: the vehicles that would be watched, the sensors they actually expose, the modes in which they operate, and the mechanisms of degradation the platform is meant to find. That study is what makes an acquisition strategy possible, and the acquisition strategy is what builds a training set representative of the plant. The evaluation of the models then belongs to those conditions and not to the workstation used here, which is the difference between a score that separates the faults of a simulator and a score that separates a wearing bearing from a busy shift.
-
-\subsection{The quality of the data that teaches normal behaviour}
-\label{subsec:future_training_data}
-
-An autoencoder learns what ordinary is, so the value of its score stands or falls with the data it was fitted on. A capture from a plant carries noise, outliers, operational variation, and, worst of all, the behaviour of a degradation nobody has named yet. Preprocessing, filtering and normalisation chosen per signal reduce the first three; none of them establishes health. A degraded behaviour can present statistics close to those of ordinary operation, and a model fitted on it learns it as ordinary and stops reporting it. What the platform lacks is a way to judge a candidate training set before it is fitted, and to keep degraded behaviour out of the reference. The labels the operator confirms, held in the store of Section~\ref{subsec:future_fault_label}, are the only input of that kind the platform has today.
+Four limitations are already fixed by the scope of the prototype. They are recorded here so that the missing work is explicit.
 
 \subsection{A central authentication service}
 \label{subsec:future_authentication}
@@ -62,22 +64,19 @@ The detector classifies each window as normal, suspicious, or anomalous, and it 
 
 The label therefore stays on the machine where it was typed. It does not travel with the scored windows in the lakehouse, so a second browser, or the same page after the site data are cleared, cannot read it, and repeating the evaluation on another computer starts without the types already named. The continuation is a shared table that stores the episode and its label beside the scored history, so that the type remains after the browser is closed and can be read when the same capture is scored again.
 
-\subsection{Lines left open}
-\label{subsec:future_open_lines}
-
-Three questions remain around the two above, and they are related to each other. How the models behave when they are scored under conditions that were not designed for them, which is the measurement the simulation cannot give. How far the classification gains from the reviews of the operator, which is a question about the mappers and about how many confirmed examples a mapper needs before its answer is worth reading. And how an anomalous behaviour develops while it is watched, since the platform holds the windows and the episodes of one vehicle in a sequence that today only the boards read. The time available for the project did not cover them. What this project built, and what it measured, is the ground they start from, and the work is meant to continue on it.
-
 \section{Personal Reflection}
 \label{sec:personal_reflection}
 
-This project has been the most demanding thing I have taken on, in my studies and in my work alike.
+From a personal perspective, this project has represented the greatest challenge I have faced so far, both throughout my academic education and during my professional career.
 
-It was also my first contact with machine learning, a field I barely knew when I began and one that has since become the reason I want to keep learning. Beyond what I learned, the result I value most is that I found an area in which I want to develop professionally.
+Its development has allowed me to explore the field of machine learning, a discipline with which I had very little familiarity before starting this work and which has sparked a deep interest in me. Beyond the knowledge acquired, I consider one of the most important outcomes of this experience to be the discovery of a field in which I wish to continue learning and developing professionally.
 
-Most of those months went into the Industrial Internet of Things (IIoT) and into the technologies needed to build an industrial data path. When I started, what I could do practically was Python and React, so every other component of the architecture had to be learned while it was being built.
+These have been months of intensive work, research, and learning, particularly in the field of the Industrial Internet of Things (IIoT) and the technologies required to build industrial data processing and analysis systems. At the beginning of the project, my practical knowledge was mainly limited to technologies such as Python and React. Consequently, working with the remaining components of the architecture involved a continuous learning process.
 
-The technical difficulty came with a personal one. The project was carried out away from my country, in a professional environment different from the one I was used to, and in German, a language I am still learning.
+In addition to the technical complexity of the project, I faced the personal challenge of developing it outside my home country, in a professional environment different from the one I was accustomed to, and using German as a working language, which I am still in the process of learning.
 
-Those conditions made the work hard in a way that was not only technical. They also made me better at the technology, better at facing a problem I do not know how to approach, and more independent in researching it, in deciding, and in finding a way out. My German improved with them, and so did the way I work alongside a different professional culture, which I expect to matter in what comes next.
+These circumstances made the development of the project particularly demanding. However, they also provided me with the opportunity to improve my technical skills, strengthen my ability to tackle unfamiliar problems, and develop greater independence in researching, making decisions, and finding solutions.
 
-More than the technical result, I take this project as a step forward in my academic, professional and personal development. It showed me how much work there is between a concept and a system that runs, and, above all, that the learning that has to continue is the one that lets me face what I do not yet know.
+Furthermore, this experience has allowed me to improve my German language skills and adapt to a different working culture, both of which I consider particularly valuable for my professional future.
+
+Ultimately, beyond the technical results achieved, I consider this project to have represented a significant step forward in my academic, professional, and personal development. It has helped me better understand the complexity involved in translating theoretical concepts into functional systems and, above all, has demonstrated to me the importance of continuous learning when facing new challenges.

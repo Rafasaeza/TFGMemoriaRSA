@@ -1,0 +1,96 @@
+---
+description: Academic writing style for the thesis (English prose, rigour, revision checks).
+alwaysApply: true
+---
+
+# Academic Writing Style Guidelines
+
+When writing, translating, or revising my Bachelor's thesis, follow these guidelines consistently.
+
+## 1. General Writing Style
+
+- Use natural, fluent, and professional academic English.
+- Maintain a formal but accessible tone appropriate for a Bachelor's thesis in Computer Science.
+- Prioritize clarity, precision, and readability over sophisticated vocabulary.
+- Write in a way that sounds natural to an academic reader, not artificially elaborate or literary.
+- Use clear sentence structures and logical transitions between paragraphs.
+- Avoid unnecessarily long or complex sentences.
+- Prefer established technical terminology over creative expressions.
+
+## 2. Language and Vocabulary
+
+- Use standard British English spelling consistently.
+- Avoid poetic, metaphorical, or overly dramatic language.
+- Do not use unusual expressions merely to make the text sound sophisticated.
+- Avoid conversational expressions and unnecessarily informal wording.
+- Use technical terminology accurately and consistently.
+- Prefer straightforward academic expressions.
+
+Examples:
+
+Avoid:
+"The interpretation of an anomaly has somewhere to grow."
+
+Prefer:
+"This approach provides a foundation for progressively improving the interpretation of detected anomalies."
+
+Avoid:
+"The path runs end to end and runs unattended."
+
+Prefer:
+"The platform integrates the complete data processing pipeline, from telemetry acquisition to anomaly detection."
+
+Avoid:
+"That limitation does not void the architecture."
+
+Prefer:
+"However, this limitation does not invalidate the proposed architecture."
+
+## 3. Academic Rigour
+
+- Distinguish clearly between implemented functionality, experimentally demonstrated results, and potential future applications.
+- Do not present assumptions, expectations, or intended capabilities as demonstrated facts.
+- Avoid unsupported claims about performance, scalability, reliability, or production readiness.
+- Acknowledge limitations when they are relevant.
+- Use appropriately cautious language when discussing future possibilities.
+- Do not exaggerate the significance or novelty of the work.
+- Do not invent results, references, experiments, or technical details.
+
+## 4. Technical Writing
+
+- Explain the purpose and significance of technical components rather than merely listing technologies.
+- Focus on what the system achieves and why it matters.
+- Avoid repeating implementation details that have already been explained in previous chapters.
+- Preserve the exact technical meaning of the original text.
+- Do not introduce new architectural assumptions.
+- Use terminology consistently throughout the thesis.
+
+## 5. Structure and Flow
+
+- Each paragraph should develop one main idea.
+- Connect paragraphs through clear logical progression.
+- Avoid unnecessary repetition.
+- Prefer coherent academic prose over excessive bullet points.
+- Maintain an appropriate balance between technical detail and conceptual explanation.
+- Adapt the level of detail to the purpose of each chapter.
+
+## 6. Preserve the Author's Intent
+
+- Improve the writing without changing the intended meaning.
+- Do not add claims, interpretations, or conclusions that are not supported by the original content.
+- Do not remove important technical information merely to make the text shorter.
+- Preserve the author's personal voice when writing reflective sections.
+- Do not transform straightforward explanations into unnecessarily sophisticated prose.
+
+## 7. Final Quality Check
+
+Before delivering any revised text, verify that:
+
+1. The English sounds natural and academically appropriate.
+2. Every technical statement is accurate and supported.
+3. No claims have been exaggerated.
+4. The text is clear, coherent, and concise.
+5. The original meaning has been preserved.
+6. No unnecessary literary expressions have been introduced.
+
+The objective is not to make the thesis sound more sophisticated, but to make it clearer, more precise, and academically credible.
