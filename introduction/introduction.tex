@@ -37,7 +37,7 @@ As seen in Figure~\ref{fig:agv-market-forecast}, their adoption across industrie
   \label{fig:agv-market-forecast}
 \end{figure}
 
-Because these vehicles play a vital role in production, any failure can paralyze the assembly line, resulting in substantial financial losses. 
+Because these vehicles play a vital role in production, any failure can paralyse the assembly line, resulting in substantial financial losses. 
 Studies reveal that unexpected downtime can range from \$36,000 per hour in fast-moving consumer goods to upwards of \$2.3 million per hour in the automotive sector \cite{siemens2024Cost}. 
 Consequently, preventing such disruptions is not merely an operational challenge, but a critical financial priority for modern manufacturers.
 
@@ -45,7 +45,7 @@ A promising solution to this challenge is predictive maintenance (PdM) using mac
 Unlike reactive maintenance (repairing equipment post-breakdown) or scheduled preventive maintenance (servicing assets at arbitrary calendar intervals), predictive maintenance leverages continuous condition monitoring (CM) and operational sensor telemetry to forecast impending asset failures. 
 By anticipating faults before they manifest, this approach can significantly reduce vehicle failures and the associated costs of unplanned downtime. 
 
-The literature on machine learning for anomaly detection is extensive, however, a significant gap remains between theoretical studies and real-world implementation, as researchers encounter major hurdles when scaling proposed solutions to production environments \cite{paleyes2022challenges}.
+The literature on machine learning for anomaly detection is extensive; however, a significant gap remains between theoretical studies and real-world implementation, as researchers encounter major hurdles when scaling proposed solutions to production environments \cite{paleyes2022challenges}.
 
 Through a review of this literature, four key limitations emerge as critical factors when developing a real-time anomaly detection system for AGVs and AMRs \cite{benecki2024agv}:
 \begin{itemize}
@@ -56,7 +56,7 @@ Through a review of this literature, four key limitations emerge as critical fac
     \item \textbf{Real-time integration of machine learning models:} Deploying machine learning inference within real-time environments to enable immediate anomaly detection and automated response.
 \end{itemize}
 
-To complement the core challenges identified in the literature, an additional constraint must be considered in this work: the total lack of labelled historical error data, which precludes the use of supervised learning approaches.\\
+To complement the core challenges identified in the literature, an additional constraint must be considered in this work: the total lack of labelled historical error data, which precludes the use of supervised learning approaches.
 
 \section{Objectives}
 As demonstrated in the previous section, AGVs and AMRs are fully integrated into Industry 4.0 processes. While they drive automation across the production line, their critical role implies that any asset failure can lead to a complete halt in production.
@@ -66,34 +66,33 @@ To address these challenges, this project aims to design and implement a fully d
 
 To achieve this overarching goal, the project is structured into five specific technical objectives:
 \begin{enumerate}
-    \item \textbf{Adaptation of the VDA 5050\cite{vda5050standard} Simulator\cite{bostanciVda5050}:} 
-    Due to hardware constraints and limited access to physical AGVs, utilising real industrial data is often unfeasible. Therefore, a Rust-based VDA 5050 simulator is to be adapted to generate realistic telemetry streams. The simulation is extended beyond pure protocol compliance to model real-world robot physics and key health metrics, including motor current, motor voltage, motor temperature, linear velocity, and battery state.
+    \item \textbf{Adaptation of the VDA 5050~\cite{vda5050standard} Simulator~\cite{bostanciVda5050} and Factory Context Services:} 
+    Due to hardware constraints and limited access to physical AGVs, utilising real industrial data is often unfeasible. Therefore, a Rust-based VDA 5050 simulator is adapted to generate telemetry streams that extend beyond pure protocol compliance to model robot physics and key health metrics, including motor current, motor power, motor temperature, housing vibration, linear velocity, and battery state. Although not part of the initial plan, providing realistic shop-floor context and operational similarity to a real manufacturing cell led to expanding this objective to include two supporting services: a 3D digital twin for live fleet visualisation and a Node-RED factory workflow orchestrator to dispatch continuous production missions.
 
     \item \textbf{Real-Time Data Pipeline Implementation:} 
-    To process raw telemetry streams before they reach downstream machine learning components, Apache Spark\cite{apache_spark} is used to ingest raw streams, cleanse null fields, append ingestion timestamps, and standardise data structures. Cleaned events are to be published to a Redpanda\cite{redpanda} event broker. This Kafka-compatible streaming layer decouples system modules, allowing independent producers and consumers to interact seamlessly.
+    To decouple telemetry producers from downstream analytics, a lightweight edge agent (Telegraf~\cite{telegraf}) bridges raw MQTT messages from Eclipse Mosquitto~\cite{eclipse_mosquitto} into a Kafka-compatible Redpanda~\cite{redpanda} event broker. Apache Spark~\cite{apache_spark} Structured Streaming then consumes these raw streams from Redpanda to archive unmodified events, cleanse null fields, append ingestion timestamps, standardise schemas, and publish engineered feature streams back to Redpanda for independent downstream consumers.
 
-    \item \textbf{Data Lakehouse and Medallion Architecture\cite{dey2026lakehouse}:} 
-    To ensure scalable, long-term persistence, a Data Lakehouse paradigm is adopted. It combines the cost-effective storage of object repositories (S3-compatible MinIO\cite{minio}) with the structured, ACID-compliant query capabilities of Apache Iceberg\cite{apache_iceberg}. Data is to be organised following a Medallion Architecture:
+    \item \textbf{Data Lakehouse and Medallion Architecture~\cite{dey2026lakehouse}:} 
+    To ensure scalable, long-term persistence, a Data Lakehouse paradigm is adopted. It combines the cost-effective storage of object repositories (S3-compatible MinIO~\cite{minio}) with the structured, ACID-compliant query capabilities of Apache Iceberg~\cite{apache_iceberg}. Data is organised following a Medallion Architecture:
     \begin{itemize}
-        \item \textbf{Bronze Layer:} To store raw, unprocessed telemetry streams exactly as received.
-        \item \textbf{Silver Layer:} To contain cleaned, validated, and enriched data with added ingestion metadata.
-        \item \textbf{Gold Layer:} To hold business-level aggregations, detected anomalies, and analytical outputs.
+        \item \textbf{Bronze Layer:} Stores raw, unprocessed telemetry streams exactly as received.
+        \item \textbf{Silver Layer:} Contains cleaned, validated, and enriched data with added ingestion metadata.
+        \item \textbf{Gold Layer:} Holds business-level aggregations, detected anomalies, and analytical outputs.
     \end{itemize}
 
-    \item \textbf{Deep Learning for Anomaly Detection:} 
-    Serving as the core analytical engine, this component focuses on unsupervised anomaly detection using deep learning frameworks (PyTorch). Following a review of current methodologies, a deep learning model (e.g., Autoencoder) is to be deployed to detect subtle telemetry deviations. Furthermore, the objective extends beyond raw mathematical score calculation to map detected anomalies to clear, non-ambiguous diagnostic labels for human interpretability.
+    \item \textbf{Deep Learning for Anomaly Detection and Human-in-the-Loop Interpretation:} 
+    Serving as the core analytical engine, this component focuses on unsupervised anomaly detection using deep learning frameworks (PyTorch). Following a review of current methodologies, a recurrent autoencoder is deployed to detect subtle telemetry deviations in sliding windows. Furthermore, the objective extends beyond raw mathematical score calculation to combine per-channel residual attribution with an operator-assisted fault-review loop, progressively mapping detected anomalies to clear diagnostic labels.
 
     \item \textbf{Visualisation and Monitoring Layer:} 
-    To present actionable insights to operational staff, telemetry and anomaly scores are to be persisted in QuestDB\cite{questdb}, a high-performance time-series database. Grafana\cite{grafana} dashboards then query QuestDB to display real-time metrics, system health status, and historical anomaly alerts.
+    To present actionable insights to operational staff, telemetry and anomaly scores are persisted in QuestDB~\cite{questdb}, a high-performance time-series database. Grafana~\cite{grafana} dashboards query QuestDB to display real-time metrics, system health status, and historical anomaly alerts, complementing the 3D digital twin and operator review interface.
 \end{enumerate}
 
 This multi-layered approach not only supports live monitoring, but through the Medallion Architecture and Iceberg time-travel capabilities, it allows historical raw data (Bronze layer) to be reprocessed whenever model architectures or machine learning requirements evolve.
 
 \subsection{Industrial Context and Collaboration}
 This project is carried out in collaboration with EDAG Engineering Group. 
-As an international engineering service provider for the automotive and manufacturing industries, EDAG actively develops cutting-edge Industry 4.0 solutions. 
+As an international engineering service provider for the automotive and manufacturing industries, EDAG actively develops Industry 4.0 solutions. 
 Developing this project during an internship at EDAG provides direct insight into real-world industrial environments, system requirements, and deployment constraints. 
-%Review: Dazu würde ich noch mehr schreiben. Kann dir die Infos dazu aber auch nicht liefern%
 Specifically, this work contributes to the \textbf{Metys} project \cite{edagMetys}, an initiative aimed at optimising software development and smart production workflows.
 
 \section{Scope and Limitations}
@@ -116,24 +115,24 @@ Furthermore, the operational scope of this project is subject to several specifi
 \section{Document structure}
 \label{sec:document_structure}
 
-This document is organised into eight main chapters, including this introductory chapter, followed by three supplementary appendices that provide practical guides for system deployment and operation, together with the deployment files and the simulator specification:
+This document is organised into eight main chapters, including this introductory chapter, followed by four supplementary appendices that provide practical guides for system deployment and operation, training run records, deployment manifests, and the simulator specification:
 
 \begin{enumerate}
     \item \textbf{Introduction (Chapter~\ref{chap:introduction}):} Provides an overview of the industrial motivation within Industry~4.0 and autonomous mobile robotics, formalises the overarching and specific technical objectives of the project, establishes the industrial collaboration with EDAG and the Metys project, delimits the operational scope and constraints, details the hybrid software engineering methodology (combining plan-driven design with agile Scrum sprints), and outlines the structural organisation of this work.
     
-    \item \textbf{Technologies (Chapter~\ref{chap:technologies}):} Offers a comprehensive summary of the technological stack, libraries, and frameworks employed across the development lifecycle, spanning container orchestration, edge IoT messaging protocols (MQTT and Mosquitto), distributed event streaming, Data Lakehouse technologies, and deep learning platforms.
+    \item \textbf{Technologies (Chapter~\ref{chap:technologies}):} Offers a structured summary of the technological stack, libraries, and frameworks employed across the development lifecycle, spanning development tooling, containerisation, edge IoT messaging, distributed event streaming, Data Lakehouse storage, operational observability, and machine learning.
     
-    \item \textbf{State of the Art (Chapter~\ref{chap:state_of_the_art}):} Establishes the theoretical foundation and literature review supporting this research, covering deep anomaly detection paradigms, recurrent autoencoder architectures (GRU-AE), explainable root-cause analysis via residual decomposition, physics-informed synthetic telemetry generation, and scalable real-time Data Lakehouse paradigms structured around the Medallion architecture and Apache Iceberg.
+    \item \textbf{State of the Art (Chapter~\ref{chap:state_of_the_art}):} Establishes the theoretical foundation and literature review supporting this research, covering deep anomaly detection paradigms, recurrent autoencoder architectures (GRU-AE), explainable root-cause analysis via residual decomposition and human-in-the-loop attribution, physics-informed synthetic telemetry generation, and scalable real-time Data Lakehouse paradigms structured around the Medallion architecture and Apache Iceberg.
     
     \item \textbf{Requirements Analysis and Specification (Chapter~\ref{chap:requirements_analysis}):} States the functional and non-functional requirements of the platform, and illustrates the main interactions with use cases and sequence diagrams.
     
-    \item \textbf{System Architecture Design (Chapter~\ref{chap:system_architecture}):} Presents the design of the streaming platform, from the simulated fleet and the event bus through the lakehouse, the anomaly-detection model, and the dashboards, together with the utilities used to run a factory scenario.
+    \item \textbf{System Architecture Design (Chapter~\ref{chap:system_architecture}):} Presents the design of the streaming platform, from the simulated fleet and the event bus through the lakehouse, the anomaly-detection model, the operator fault-review service, and the dashboards, together with the utilities used to run a factory scenario.
     
     \item \textbf{System Implementation (Chapter~\ref{chap:system_implementation}):} Describes how each layer is built and deployed, including the containers, the simulator, the streaming jobs, storage, training and inference, the dashboards, and the supporting utilities.
     
-    \item \textbf{Testing and Evaluation (Chapter~\ref{chap:testing_evaluation}):} Reports a sustained run of the data pipeline. The evaluation of the detector itself remains to be written.
+    \item \textbf{Testing and Evaluation (Chapter~\ref{chap:testing_evaluation}):} Reports the sustained soak evaluation of the streaming data pipeline alongside the production-scenario capture, recurrent autoencoder training comparison, and fault-injection experiments.
     
-    \item \textbf{Conclusions and Future Work (Chapter~\ref{chap:conclusions}):} The synthesis of the results is left to be written with the final evaluation. The chapter already records the future work on central authentication, encrypted communications, a deployment on Kubernetes, and a shared store for the fault label assigned in the digital twin.
+    \item \textbf{Conclusions and Future Work (Chapter~\ref{chap:conclusions}):} Synthesises the fulfilment of the project objectives and methodological limitations, outlines future work on central authentication, encrypted communications, Kubernetes orchestration, and Lakehouse Gold integration of confirmed fault labels, and closes with a personal reflection.
     
-    \item \textbf{Appendices (Appendices~\ref{app:installation_manual}, \ref{app:user_manual}, and~\ref{app:deployment}):} Contain supporting operational documentation. Appendix~\ref{app:installation_manual} (Installation Manual) details environment prerequisites and the commands that start the stack. Appendix~\ref{app:user_manual} (User Manual) explains how to watch the factory, inject a fault, read the dashboards, and promote a model. Appendix~\ref{app:deployment} reproduces the Docker Compose files and the specification used to extend the simulator.
+    \item \textbf{Appendices (Appendices~\ref{app:installation_manual}, \ref{app:user_manual}, \ref{app:training_run_record}, and~\ref{app:deployment}):} Contain supporting operational documentation. Appendix~\ref{app:installation_manual} (Installation Manual) details environment prerequisites and the commands that start the stack. Appendix~\ref{app:user_manual} (User Manual) explains how to monitor the factory, inject a fault, read the dashboards, and promote a model. Appendix~\ref{app:training_run_record} (Training Run Record) documents the configuration and artefacts logged for each training run. Appendix~\ref{app:deployment} reproduces the Docker Compose files, database schemas, and the specification used to extend the simulator.
 \end{enumerate}

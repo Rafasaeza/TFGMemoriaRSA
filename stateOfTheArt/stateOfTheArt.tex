@@ -111,9 +111,7 @@ Among these candidates, the \textbf{Gated Recurrent Unit Autoencoder (GRU-AE)} w
     \item \textbf{Implementation and deployment simplicity}: mature libraries, straightforward quantisation possibilities, and easier integration into existing stream-processing frameworks compared with more recent architectures (Transformers or SSMs).
 \end{itemize}
 
-While the GRU-AE constitutes the core operational detector, the framework also contemplates the integration of modern State-Space Models (in particular Mamba-style architectures) as a complementary benchmark.
-These models offer linear-time complexity with respect to sequence length and improved long-range dependency modelling, which may prove advantageous for longer prediction horizons or more complex degradation patterns.
-Their evaluation alongside the GRU-AE allows a controlled comparison between a mature, production-ready baseline and a state-of-the-art sequential alternative.
+While the GRU-AE constitutes the core operational detector, standard recurrent baselines—specifically Long Short-Term Memory Autoencoders (LSTM-AE) and vanilla Recurrent Neural Network Autoencoders (RNN-AE)—are also trained and evaluated under the same preprocessing contract and telemetry dataset. This controlled comparison verifies whether the reduced gating complexity of the GRU architecture preserves reconstruction accuracy and fault sensitivity relative to heavier or simpler recurrent alternatives.
 
 \subsection{Architecture of the Gated Recurrent Unit Autoencoder}
 \label{subsec:gru-ae-architecture}
@@ -180,10 +178,11 @@ where $\mathbb{I}[\cdot]$ denotes the indicator function, equal to one when the 
 
 By ranking the individual contributions $e_{t,f}$, the system provides immediate variable-level attribution.
 For example, simultaneous elevations in motor temperature and current residuals typically indicate electromechanical friction or overload, whereas an isolated deviation in battery state-of-charge points toward cell degradation.
-Mapping these residual signatures to domain-specific rules converts the continuous model outputs into actionable diagnostic labels.
+Mapping these residual signatures to domain knowledge converts continuous model outputs into actionable diagnostic labels.
 
-It should be noted that residual decomposition yields a form of local attribution rather than a full causal analysis.
-In complex multi-fault scenarios, complementary techniques may be required.
+Because hand-crafted rules are brittle when new failure modes or operating regimes appear, residual attribution can be combined with a \emph{human-in-the-loop} feedback workflow.
+In this paradigm, the unsupervised detector raises an episode together with its per-channel residual shares, and maintenance personnel confirm whether the episode is a false alarm or assign a known fault label; those confirmed episodes then serve as incremental supervision to train lightweight auxiliary classifiers that suggest likely fault categories on subsequent alerts.
+It should be noted that residual decomposition yields a form of local attribution rather than a full causal analysis, so in complex multi-fault scenarios complementary diagnostic techniques may still be required.
 
 \section{Scalable Real-Time Telemetry Pipelines and Data Lakehouse Architecture}
 \label{sec:data-pipeline-lakehouse}
@@ -214,12 +213,12 @@ Instead, they are discussed as potential directions for future work towards depl
 
 \subsection{Real-Time Stream Ingestion and Decoupled Messaging Layer}
 
-To manage the continuous telemetry streams emitted by industrial AGVs, modern cyber-physical infrastructures decouple data ingestion from analytical processing using event-driven broker architectures.
+To manage the continuous telemetry streams emitted by industrial AGVs, modern cyber-physical infrastructures decouple edge data ingestion from analytical processing using event-driven broker architectures.
 Protocols such as VDA 5050 standardise state and order exchanges via Message Queuing Telemetry Transport (MQTT) over wireless networks \cite{vda5050standard, franke2023vda}.
 As fleet sizes increase and robots transmit telemetry at frequent intervals, the resulting volume of concurrent messages requires scalable streaming infrastructures capable of handling high data rates, backpressure, and bursty traffic.
 
-Distributed stream-processing engines (e.g., Apache Spark Structured Streaming) can ingest raw MQTT payloads, perform schema validation, append ingestion metadata, and cleanse malformed records in near real-time.
-The processed stream is then published to high-performance event brokers (e.g., Redpanda or Apache Kafka), establishing a publish-subscribe boundary that isolates edge telemetry generation from downstream machine learning consumers and storage engines.
+In a decoupled streaming architecture, a lightweight edge agent (such as Telegraf) bridges raw MQTT payloads from the shop-floor broker into a high-performance, Kafka-compatible event log (e.g., Redpanda or Apache Kafka), establishing a durable publish-subscribe boundary that isolates edge telemetry generation from downstream consumers.
+Distributed stream-processing engines (e.g., Apache Spark Structured Streaming) then consume these raw streams from the event broker to archive unmodified events, perform schema validation, append ingestion metadata, cleanse malformed records, and publish engineered feature streams back to the broker for real-time machine learning inference and operational storage.
 
 \subsection{The Data Lakehouse Paradigm and Medallion Storage Model}
 

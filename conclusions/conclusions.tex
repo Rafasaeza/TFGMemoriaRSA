@@ -5,43 +5,51 @@
 \section{Conclusions}
 \label{sec:conclusions}
 
-This project has enabled the design and implementation of a comprehensive platform for the detection and classification of anomalous behaviour in Automated Guided Vehicles (AGVs), establishing a technological foundation for the development of future industrial monitoring and maintenance solutions.
+This project has designed and implemented an end-to-end platform for the detection and operator-assisted classification of anomalous behaviour in Automated Guided Vehicles (AGVs), establishing a modular engineering foundation for industrial predictive maintenance. Rather than focusing exclusively on isolated machine learning models, the work addressed the full lifecycle required to operate such a system in practice: physics-informed telemetry generation, decoupled real-time ingestion, transactional Lakehouse storage, unsupervised anomaly detection, and interactive observability.
 
-Rather than focusing exclusively on the development of machine learning models, this work has addressed the problem from a comprehensive perspective, covering the different stages required to build a system of this kind: from industrial telemetry acquisition and processing to data storage, analysis, and anomaly detection.
+Table~\ref{tab:objectives_fulfilment} summarises how the implemented platform addresses each of the five technical objectives established in Chapter~\ref{chap:introduction}.
 
-One of the most significant aspects of the project has been the integration of a human-in-the-loop learning mechanism, through which operators can review detected anomalous behaviours and provide information about their relevance and potential classification. This approach complements automatic anomaly detection with operator knowledge, providing a foundation for progressively improving the interpretation of identified anomalies.
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Summary of project objectives and implemented outcomes.}
+\label{tab:objectives_fulfilment}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}c l X@{}}
+\toprule
+\textbf{Obj.} & \textbf{Objective Area} & \textbf{Implemented Outcome} \\
+\midrule
+1 & VDA~5050 Simulator \& Factory Context & Extended Rust VDA~5050 simulator with electromechanical, thermal, battery, and vibration models plus 5 injectable fault modes; complemented by a 3D digital twin and Node-RED factory orchestrator \\
+2 & Real-Time Data Pipeline & Decoupled Mosquitto $\rightarrow$ Telegraf $\rightarrow$ Redpanda $\rightarrow$ Apache Spark Structured Streaming pipeline with dual-sink Silver and Gold processing \\
+3 & Data Lakehouse \& Medallion & S3-compatible MinIO storage managed by Apache Iceberg (REST/PostgreSQL catalogue) across Bronze, Silver, and Gold tables with automated snapshot/file compaction \\
+4 & Deep Learning \& Human-in-the-Loop & PyTorch recurrent autoencoder (GRU-AE, benchmarked against LSTM-AE and RNN-AE) tracked in MLflow, paired with per-channel residual attribution and the \texttt{fault-review} operator-feedback service \\
+5 & Visualisation \& Monitoring & Operational 7-day QuestDB store feeding provisioned Grafana dashboards, integrated alongside the 3D digital twin and service health portal \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-Nevertheless, it is important to acknowledge the limitations of the work carried out. Although the developed simulation environment incorporates different operational behaviours, sensors, and sources of noise, it cannot fully reproduce the complexity of a real industrial facility. In a factory, numerous variables related to environmental conditions, component health, operational characteristics, and interactions between different systems influence vehicle behaviour. These factors are difficult to represent comprehensively through simulation.
+One of the most significant contributions of the project is the integration of the human-in-the-loop review mechanism (\texttt{fault-review}), through which operators inspect detected anomaly episodes, distinguish false alarms from real faults, and confirm diagnostic labels. By decoupling unsupervised detection from incremental operator-guided classification, the platform provides a structured path for progressively improving anomaly interpretation without requiring labelled failure datasets at deployment time.
 
-For this reason, the results obtained in the simulated environment do not guarantee that the trained models will maintain the same performance when applied to real vehicles. Their use in a production environment would require further evaluation using data representative of actual operating conditions.
+\subsection{Methodological Limitations}
+Despite these results, two methodological limitations bound the conclusions of this prototype. First, although the extended simulation environment models electromechanical dynamics, thermal dissipation, battery behaviour, and transducer noise, it cannot fully reproduce the complexity of a physical manufacturing facility. Environmental fluctuations, mechanical wear interactions, and unmodelled shop-floor disturbances mean that performance observed on simulated vehicles does not automatically transfer to physical fleets without further validation on real operational telemetry.
 
-However, this limitation does not invalidate the developed architecture or the proposed approach. The project establishes an infrastructure that could be adapted to a specific industrial use case, enabling the collection and processing of real operational data and its subsequent use for training and evaluating anomaly detection models.
+Second, unsupervised anomaly detection relies heavily on the quality and representativeness of the nominal training dataset. In real industrial deployments, historical telemetry may contain unlabelled outliers, undocumented operating modes, or incipient degradation processes. Even with careful preprocessing and normalisation, ensuring that training captures genuinely reflect healthy operation—and validating the resulting models against physical fleet behaviour—remains an essential step before production adoption.
 
-To move in this direction, a preliminary study of the vehicle characteristics, available sensors, operating modes, and potential degradation mechanisms to be identified would be necessary. Based on this analysis, a data acquisition strategy could be developed to build a sufficiently representative training dataset and evaluate different machine learning models under real operating conditions.
-
-One of the main remaining challenges is precisely the acquisition of data representative of normal vehicle operation. Anomaly detection models based on learning nominal behaviour depend heavily on the quality and representativeness of the data used during training.
-
-In an industrial environment, these data may contain noise, outliers, operational variations, and even behaviours associated with degradation processes that have not yet been identified. Therefore, it would be necessary to investigate preprocessing, filtering, and normalization techniques appropriate to the characteristics of each signal. However, these techniques alone cannot guarantee that the data correspond to healthy operating conditions, since anomalous behaviour may exhibit statistical characteristics similar to those of normal operation.
-
-Consequently, another fundamental challenge is to establish mechanisms for assessing the quality of training data and reducing the risk of incorporating degraded behaviours into the reference model.
-
-Furthermore, several research directions remain open, including the evaluation of models under real operating conditions, improvements in anomaly classification through operator involvement, and the study of the temporal evolution of anomalous behaviours.
-
-Although some of these aspects could not be fully addressed due to time constraints, further development of the project is envisaged, using the results and experience gained as a starting point for future research and improvements.
+Nevertheless, these limitations do not invalidate the proposed architecture. Because every layer communicates through standardised contracts (VDA~5050 over MQTT, Kafka-compatible topics, Apache Iceberg tables, and MLflow aliases), the simulated fleet can be replaced by physical vehicles while preserving the ingestion, storage, inference, and review pipelines unchanged.
 
 \section{Future Work}
 \label{sec:future_work}
 
-Four limitations are already fixed by the scope of the prototype. They are recorded here so that the missing work is explicit.
+Four concrete engineering extensions are bounded outside the scope of this prototype and recorded here as direct continuations.
 
 \subsection{A central authentication service}
 \label{subsec:future_authentication}
 
-The platform does not identify its users. Grafana, MLflow, the MinIO console, QuestDB, the Node-RED editor, and the digital twin answer whoever can open the corresponding port, several of them with the development password the repository ships with. The Iceberg REST catalog goes one step further and answers on port 8181 without any credential, so a process that reaches that port can move the pointer to the current metadata of any table. The omission follows from the time available for the project and from the decision to build a proof of concept on a development machine, rather than a system operated in a plant.
+The platform does not identify its users. Grafana, MLflow, the MinIO console, QuestDB, the Node-RED editor, and the digital twin answer whoever can open the corresponding port, several of them with the development password the repository ships with. The Iceberg REST catalogue goes one step further and answers on port 8181 without any credential, so a process that reaches that port can move the pointer to the current metadata of any table. The omission follows from the time available for the project and from the decision to build a proof of concept on a development machine, rather than a system operated in a plant.
 
 That gap is not a detail of the interface. The same pages that display a battery also inject a fault into a vehicle, promote a model onto the live stream, and read the telemetry of the fleet. Without a user there is no record of who performed the action, and no basis on which to refuse it. In a plant this would be unacceptable: the prototype already concentrates the commands that move a vehicle and the model that labels its behaviour.
 
-The continuation is a single authentication service in front of these consoles. An operator would sign in once, and each tool would accept that identity, so that Grafana, the model registry, and the orchestrator do not each invent a password of their own. The importance of the service is operational. It is the control that turns a set of open ports into a system that can say who is allowed to act on the fleet.
+The continuation is a single authentication service in front of these consoles. An operator would sign in once, and each tool would accept that identity, so that Grafana, the model registry, and the orchestrator do not each invent a password of their own. The importance of the service is operational: it turns a set of open ports into a system that can enforce who is allowed to act on the fleet.
 
 \subsection{Encrypted communications}
 \label{subsec:future_tls}
@@ -55,28 +63,22 @@ Protecting those hops with Transport Layer Security (TLS) is the corresponding l
 
 The stack runs under Docker Compose on a single workstation. Chapter~\ref{chap:introduction} already bounds the prototype by the processor, the memory, and the disk of that host. A fleet larger than the five simulated vehicles, or a Spark job that must outgrow one process, needs a scheduler that can place the services on more than one machine and restart them when a node fails.
 
-Kubernetes is a concrete form of that deployment. The services are already containers, with health checks and one-shot initialisation containers, which correspond to probes and jobs. The future work is to run the same pipeline under Kubernetes, so that the broker, the stream processors, and the object store can be scaled independently of the laptop used here. The path from the vehicle to the anomaly score remains the one designed in Chapter~\ref{chap:system_architecture}.
+Kubernetes is a concrete form of that deployment. The services are already containerised, with health checks and one-shot initialisation containers that map directly onto Kubernetes probes and jobs. Running the same pipeline under Kubernetes would allow the broker, stream processors, and object store to scale independently of a single development host while keeping the architecture designed in Chapter~\ref{chap:system_architecture} intact.
 
-\subsection{A shared store for the known-fault label}
+\subsection{Integration of confirmed fault labels into the analytical Lakehouse}
 \label{subsec:future_fault_label}
 
-The detector classifies each window as normal, suspicious, or anomalous, and it reports the share of the reconstruction error on each contracted channel, but it does not name the fault. The operator assigns that name on the digital twin, on the episode that groups the elevated windows of one vehicle, either by writing a label or by reusing one already written. Because the time available for the project did not cover a table for that assignment, the browser keeps the episode and the label in its own storage.
+Although the \texttt{fault-review} service persists detected episodes, operator confirmations, frozen feature vectors, and maintenance incidents in its operational SQLite database—and logs each mapper refit in MLflow—those confirmed fault labels remain isolated from the analytical Data Lakehouse. As a result, historical queries over the Gold table (\texttt{lakehouse.gold.\allowbreak fleet\_anomalies}) in Apache Iceberg still contain only the unsupervised reconstruction scores and per-channel residual shares, without the operator-verified fault categories.
 
-The label therefore stays on the machine where it was typed. It does not travel with the scored windows in the lakehouse, so a second browser, or the same page after the site data are cleared, cannot read it, and repeating the evaluation on another computer starts without the types already named. The continuation is a shared table that stores the episode and its label beside the scored history, so that the type remains after the browser is closed and can be read when the same capture is scored again.
+A natural continuation is to synchronise confirmed reviews and resolved incidents from \texttt{fault-review} back into a dedicated Gold Iceberg table (or a versioned enrichment join in the lakehouse). Doing so would enable multi-year fleet reliability auditing, cross-deployment transfer of labelled fault catalogues, and semi-supervised retraining of future detection models directly from the Lakehouse without coupling offline analytics to the operational SQLite database.
 
 \section{Personal Reflection}
 \label{sec:personal_reflection}
 
-From a personal perspective, this project has represented the greatest challenge I have faced so far, both throughout my academic education and during my professional career.
+From a personal perspective, this project has represented the greatest challenge I have faced so far, both throughout my academic education and in my early professional career. Developing it allowed me to explore machine learning—a discipline with which I had very little familiarity beforehand—and sparked a genuine interest in continuing to specialise in this area.
 
-Its development has allowed me to explore the field of machine learning, a discipline with which I had very little familiarity before starting this work and which has sparked a deep interest in me. Beyond the knowledge acquired, I consider one of the most important outcomes of this experience to be the discovery of a field in which I wish to continue learning and developing professionally.
+These months involved intensive work, research, and hands-on learning across the Industrial Internet of Things (IIoT) and data engineering ecosystems. At the outset, my practical experience was mainly limited to Python and React, so integrating Rust simulation, MQTT, Redpanda, Apache Spark, Apache Iceberg, QuestDB, and PyTorch required a continuous learning process across the entire stack.
 
-These have been months of intensive work, research, and learning, particularly in the field of the Industrial Internet of Things (IIoT) and the technologies required to build industrial data processing and analysis systems. At the beginning of the project, my practical knowledge was mainly limited to technologies such as Python and React. Consequently, working with the remaining components of the architecture involved a continuous learning process.
+Carrying out this work abroad in Germany, within an unfamiliar professional environment and using German—a language I am still actively learning—as a working language, made the project even more demanding. At the same time, those conditions strengthened my technical autonomy, problem-solving skills, and ability to adapt to a different engineering culture, all of which I consider highly valuable for my professional future.
 
-In addition to the technical complexity of the project, I faced the personal challenge of developing it outside my home country, in a professional environment different from the one I was accustomed to, and using German as a working language, which I am still in the process of learning.
-
-These circumstances made the development of the project particularly demanding. However, they also provided me with the opportunity to improve my technical skills, strengthen my ability to tackle unfamiliar problems, and develop greater independence in researching, making decisions, and finding solutions.
-
-Furthermore, this experience has allowed me to improve my German language skills and adapt to a different working culture, both of which I consider particularly valuable for my professional future.
-
-Ultimately, beyond the technical results achieved, I consider this project to have represented a significant step forward in my academic, professional, and personal development. It has helped me better understand the complexity involved in translating theoretical concepts into functional systems and, above all, has demonstrated to me the importance of continuous learning when facing new challenges.
+Beyond the technical system delivered, this thesis has been a major milestone in my academic and personal growth. It gave me a realistic appreciation of the engineering effort required to bridge theoretical concepts and working systems, and reinforced the importance of continuous learning when tackling complex, unfamiliar problems.

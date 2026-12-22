@@ -81,7 +81,7 @@ This modular design provides several advantages.
 First, it promotes loose coupling between system components, allowing individual services to be developed, tested, and maintained independently.
 Second, it simplifies system scalability, since each component can be replicated or upgraded without affecting the rest of the platform.
 Finally, it increases the long-term maintainability of the solution, as individual modules may be replaced by alternative implementations provided that the communication interfaces remain unchanged.
-Consequently, the architecture is centered on well-defined interfaces rather than on specific software implementations, facilitating future evolution of the platform.
+Consequently, the architecture is centred on well-defined interfaces rather than on specific software implementations, facilitating future evolution of the platform.
 
 \subsection{Interface-Oriented Design}
 
@@ -116,7 +116,32 @@ A newly trained model reaches the stream by promotion in the registry, without m
 \subsection{Operational and Analytical Stores}
 \label{subsec:bifurcated-storage}
 
-The platform keeps two copies of the telemetry, because a dashboard and a training scan do not want the same store. The operational copy is a time-series table queried by SQL over a short recent window, so an operator can see the fleet while it moves. The analytical copy is the lakehouse: append-only Parquet on object storage, in the Bronze, Silver and Gold tables, and it is what a training run scans. A heavy scan of the historical tables therefore does not run against the database that is drawing the boards, and a board refresh does not list the lakehouse.
+The platform maintains two separate representations of telemetry because live operational dashboards and offline training scans impose fundamentally different query patterns. The operational copy is a time-series database queried by SQL over a short recent window, allowing operators to monitor the fleet as it moves. The analytical copy is the lakehouse—append-only Parquet files on object storage organised into Bronze, Silver, and Gold tables—which offline training runs scan. Heavy historical scans therefore do not contend with live dashboard queries, and dashboard refreshes do not traverse lakehouse metadata.
+
+Table~\ref{tab:arch_decisions_summary} summarises the core technology selections made across each architectural tier together with the alternatives evaluated and the primary engineering drivers.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Summary of architectural technology decisions and evaluated alternatives.}
+\label{tab:arch_decisions_summary}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l l l X@{}}
+\toprule
+\textbf{Tier} & \textbf{Selected Tool} & \textbf{Alternatives Evaluated} & \textbf{Key Architectural Drivers} \\
+\midrule
+Edge Telemetry & Eclipse Mosquitto & Other MQTT brokers & VDA~5050 MQTT compliance, lightweight single-container footprint \\
+Event Bus & Redpanda & Apache Kafka (ZooKeeper/KRaft) & Kafka API compatibility without external coordination services \\
+Protocol Bridge & Telegraf & Apache Kafka Connect & Lightweight single-agent MQTT$\leftrightarrow$Kafka and Kafka$\leftrightarrow$QuestDB bridging \\
+Stream Compute & Apache Spark & Custom consumers & Native Iceberg integration, Structured Streaming dual-sink topology \\
+Object Storage & MinIO & Apache HDFS, Amazon S3 & Local S3-compatible deployment with strong read-after-write consistency \\
+Table Format & Apache Iceberg & Delta Lake, Apache Hudi & Engine-agnostic REST catalogue, ACID snapshots, schema evolution \\
+Operational TSDB & QuestDB & Direct lakehouse queries & Sub-second SQL (\texttt{SAMPLE BY}), native 7-day TTL, ILP ingestion \\
+Observability & Grafana & Custom web viewer & Declarative dashboard provisioning over QuestDB PostgreSQL wire \\
+ML Lifecycle & PyTorch + MLflow & Manual checkpoints & Recurrent autoencoder flexibility and alias-based model promotion \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \section{Source Systems Layer}
 \label{sec:arch_source_systems}
@@ -198,7 +223,7 @@ manufacturer\newline serialNumber &
 Identifies the outputs of the artificial intelligence module, distinguishing anomaly results from raw telemetry and derived features. &
 Inference outputs, including anomaly scores, reconstruction errors, and diagnostic information. &
 Apache Spark Structured Streaming. &
-Telegraf, which writes QuestDB. \\
+Telegraf (writing QuestDB) and Fault review. \\
 
 \bottomrule
 \end{tabularx}
@@ -282,15 +307,50 @@ Apache Spark was selected based on the following architectural design principles
 \subsection{Medallion Processing Pipeline and Job Topology}
 
 To avoid monolithic processing architectures and enforce strict separation of concerns across data maturity levels, the stream processing tier is decomposed into three decoupled streaming stages following the \textbf{Medallion Architecture} pattern (Bronze, Silver, and Gold tiers).
-Each stage is architecturally designed around distinct operational contracts, input/output interfaces, and analytical responsibilities:
+Each stage is architecturally designed around distinct operational contracts, input/output interfaces, and analytical responsibilities.
 
-\begin{enumerate}
-    \item \textbf{Job 1: Fleet VDA 5050 State Writer (Raw to Bronze Persistence)} The telemetry generated by AGVs constitutes a continuous stream of operational data. While this stream is suitable for real-time communication between system components, it cannot be considered a reliable long-term source for analytics, auditing, or machine learning workloads. Messages stored only in Kafka are inherently transient and depend on retention policies, making them unsuitable as the primary source for historical analysis. Consequently, a persistent storage layer is required to preserve the complete history of vehicle telemetry. The table is the registry of that raw message, not the source from which the detector is trained. The model reads the Silver row, which keeps the channels selected for it. State-change deduplication during ingestion was considered as a way to reduce storage requirements. However, due to the continuous variation of sensor readings and the stochastic noise introduced by the simulator, consecutive messages rarely contain identical payloads, so the saving would be small and the check would add processing. The Bronze layer therefore stores every incoming VDA~5050 message without modification, filtering, or feature extraction. The \texttt{fleet\_vda5050\_state\_writer} job persists the complete stream from the \texttt{fleet-vda5050-state} topic into an Apache Iceberg table. A field left out of the first Silver selection remains inside that document, so a later feature list can read it back from this table instead of repeating the capture. Had motor current been omitted from \texttt{fleet\_features}, its value would still be in the Bronze payload and could be extracted into a new feature row.
+\subsubsection{Job 1: Fleet VDA 5050 State Writer (Raw to Bronze Persistence)}
+The telemetry generated by AGVs constitutes a continuous stream of operational data. While this stream is suitable for real-time communication between system components, messages stored only in Redpanda are transient and bounded by retention policies, making them unsuitable as the primary source for historical analysis or model retraining. The Bronze table serves as the immutable registry of raw messages rather than the direct training source; the detector trains on Silver rows containing the curated feature set.
 
-    \item \textbf{Job 2: Bronze to Silver (Feature Extraction and Kinematic Aggregations)} Although the Bronze layer preserves the original telemetry stream, the VDA 5050 message format is primarily designed for interoperability between fleet management systems and AGVs rather than analytical processing. As a consequence, messages contain nested structures and arrays that introduce unnecessary complexity for querying, statistical analysis, and machine learning workflows. To decouple the operational representation of telemetry from analytical requirements, a dedicated Silver layer was introduced. The objective of this layer is to expose a clean, structured, and domain-oriented representation of the information that can be consumed consistently by data analytics and machine learning components. The transformations performed in this stage are described below. \paragraph{Flattening} The first design decision concerns the representation of telemetry data. Directly exposing nested VDA 5050 messages to downstream consumers would require every analytical component to repeatedly navigate hierarchical structures. Such an approach would increase implementation complexity and reduce interoperability between processing modules. To address this issue, a flattening process converts the original hierarchical message into a tabular schema. This representation is more suitable for Apache Spark processing, Apache Iceberg storage, and machine learning pipelines while preserving the semantic meaning of the original telemetry data. \paragraph{Feature Selection} A second design objective consists of identifying which information is genuinely relevant for anomaly detection. The original VDA 5050 messages contain numerous operational fields related to order execution, navigation state, and protocol management. However, the anomaly detection use case considered in this work focuses on identifying abnormal physical behaviour of AGVs through their telemetry measurements. For this reason, the selected features prioritise vehicle kinematics, battery indicators, motor telemetry, and safety-related signals while excluding protocol-oriented information that does not contribute to the detection of physical anomalies. The selected Silver-layer schema is composed of the following attributes: \begin{itemize} \item \texttt{timestamp}: Event timestamp used for temporal ordering and sequence reconstruction. \item \texttt{manufacturer}: AGV manufacturer identifier. \item \texttt{agv\_id}: Unique AGV identifier. \item \texttt{key}: Composite vehicle identity and Kafka record key, formatted as \texttt{manufacturer:\allowbreak serialNumber}. \item \texttt{header\_id}: Sequence identifier of the originating VDA~5050 state message. \item \texttt{map\_id}: Identifier of the operational environment. \item \texttt{pos\_x}, \texttt{pos\_y}: Vehicle position coordinates. \item \texttt{vx}, \texttt{omega}: Forward speed and yaw rate. Lateral velocity is not a stored column. \item \texttt{driving}: Vehicle motion state. \item \texttt{battery\_charge}: Remaining battery charge level. \item \texttt{battery\_health}: Battery health indicator. \item \texttt{battery\_voltage}: Battery voltage measurement. \item \texttt{battery\_current}: Battery current measurement. \item \texttt{battery\_temperature}: Battery temperature measurement. \item \texttt{charging}: Battery charging state. \item \texttt{motor\_current}: Motor current consumption. \item \texttt{motor\_voltage}: Motor voltage measurement. \item \texttt{motor\_temperature}: Motor temperature measurement. \item \texttt{motor\_speed\_rad\_s}: Motor rotational speed. \item \texttt{motor\_torque\_nm}: Motor torque. \item \texttt{motor\_power\_w}: Motor power consumption. \item \texttt{back\_emf\_v}: Back electromotive force voltage. \item \texttt{vibration\_rms}: Housing vibration RMS in mm/s. \item \texttt{fault\_active}: Active fault indicator. \end{itemize} The resulting Silver-layer schema establishes a common analytical representation of AGV telemetry data. This dataset serves as the foundation for subsequent machine learning processes, providing a consistent and domain-oriented view of the physical state of the vehicles while remaining independent of the original VDA 5050 message structure.
-    \item \textbf{Job 3: Real-Time Anomaly Inference.}
-    The third stage consumes the curated stream published by the Silver job and publishes anomaly scores back onto the bus. The decisions that place this analysis on the live topic, rather than on a later scan of the lakehouse, are given in Section~\ref{subsec:arch_ml_inference}.
-\end{enumerate}
+State-change deduplication during ingestion was considered to reduce storage volume, but continuous sensor variation and stochastic transducer noise mean consecutive payloads rarely match, so deduplication would add processing overhead for minimal gain. Accordingly, \texttt{fleet\_vda5050\_state\_writer} persists every incoming VDA~5050 message from \texttt{fleet-vda5050-state} into Apache Iceberg without modification, filtering, or feature extraction. Any field excluded from the initial Silver schema remains preserved inside the Bronze payload and can be re-extracted later without repeating data capture.
+
+\subsubsection{Job 2: Bronze to Silver (Feature Extraction and Flattening)}
+Although the Bronze layer preserves the raw telemetry stream, the VDA~5050 JSON payload is designed for fleet-control interoperability rather than analytics and contains nested structures and arrays. To decouple operational message layout from analytical consumers, the Silver job (\texttt{fleet\_features\_writer}) applies two transformations:
+\begin{itemize}
+    \item \textbf{Flattening:} Converts the nested VDA~5050 JSON hierarchy and \texttt{information} array into a flat tabular schema suitable for Apache Spark, Apache Iceberg, QuestDB, and PyTorch pipelines.
+    \item \textbf{Feature Selection:} Retains physical kinematics, battery indicators, motor telemetry, vibration, and diagnostic flags while excluding protocol-management fields unrelated to physical anomaly detection.
+\end{itemize}
+
+Table~\ref{tab:silver_schema} summarises the resulting Silver-layer schema (\texttt{fleet\_features}) grouped by subsystem and indicates the nine telemetry channels marked as inputs to the anomaly-detection model.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Silver-layer telemetry schema (\texttt{fleet\_features}) grouped by domain, marking the nine channels used by the anomaly detector.}
+\label{tab:silver_schema}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{@{}l l X c@{}}
+\toprule
+\textbf{Domain} & \textbf{Column(s)} & \textbf{Description} & \textbf{ML Input} \\
+\midrule
+Identity \& Metadata & \texttt{timestamp}, \texttt{manufacturer}, \texttt{agv\_id}, \texttt{key}, \texttt{header\_id}, \texttt{map\_id} & Event timestamp, vehicle identifiers, composite partition key (\texttt{manufacturer:serialNumber}), VDA~5050 header ID, and map ID & No \\
+\addlinespace
+Kinematics & \texttt{pos\_x}, \texttt{pos\_y}, \texttt{driving} & Planar coordinates and boolean motion indicator & No \\
+           & \texttt{vx}, \texttt{omega} & Forward linear velocity and yaw rate (lateral velocity omitted) & Yes \\
+\addlinespace
+Battery & \texttt{battery\_charge}, \texttt{battery\_health}, \texttt{charging} & State of charge, state of health, and charging flag & No \\
+        & \texttt{battery\_voltage}, \texttt{battery\_current}, \texttt{battery\_temperature} & Pack terminal voltage, output current, and internal temperature & Yes \\
+\addlinespace
+Motor \& Vibration & \texttt{motor\_voltage}, \texttt{motor\_speed\_rad\_s}, \texttt{motor\_torque\_nm}, \texttt{back\_emf\_v} & Armature voltage, rotor angular speed, motor torque, and back-EMF & No \\
+                   & \texttt{motor\_current}, \texttt{motor\_temperature}, \texttt{motor\_power\_w}, \texttt{vibration\_rms} & Armature current, winding temperature, mechanical power, and housing vibration RMS (mm/s) & Yes \\
+\addlinespace
+Diagnostic Flag & \texttt{fault\_active} & Evaluation flag indicating an active fault injection window & No \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Job 3: Real-Time Anomaly Inference (Gold Layer)}
+The third stage (\texttt{anomaly\_detector}) consumes the curated \texttt{fleet-features} stream published by the Silver job, scores sliding windows with the promoted production autoencoder, appends results to the Gold Iceberg table, and publishes anomaly events back onto \texttt{fleet-anomalies}. The design rationale placing inference on the live stream is detailed in Section~\ref{subsec:arch_ml_inference}.
 
 Figure~\ref{fig:spark-streaming-pipeline} shows the three Spark jobs, the topics they read and publish, and the Iceberg tables they append. Each job writes its Parquet files to MinIO and commits the snapshot through the Iceberg REST catalogue.
 
@@ -344,7 +404,7 @@ Rather than deploying traditional distributed file systems (such as Apache HDFS)
 During the architectural evaluation of object storage engines for on-premise, edge, and containerised deployment, \textbf{MinIO} was selected based on the following architectural criteria:
 
 \begin{itemize}
-    \item \textbf{Industry-Standard S3 API Compatibility:} MinIO speaks the Amazon S3 REST API, so Spark, through the S3A connector, and Iceberg reach the store with ordinary S3 clients. A later move to another store that speaks the same API is then a change of endpoint, not of the data-access code. MinIO and Amazon S3 both answer a later read with the completed object, so a file named by a new snapshot can be opened as soon as the catalog has published it.
+    \item \textbf{Industry-Standard S3 API Compatibility:} MinIO speaks the Amazon S3 REST API, so Spark, through the S3A connector, and Iceberg reach the store with ordinary S3 clients. A later move to another store that speaks the same API is then a change of endpoint, not of the data-access code. MinIO and Amazon S3 both answer a later read with the completed object, so a file named by a new snapshot can be opened as soon as the catalogue has published it.
 
     \item \textbf{Local Open-Source Deployment:} MinIO is an open-source object store that runs as one container on the same host as the rest of the stack~\cite{minio}. The lakehouse therefore stays on the machine that runs the prototype, with no cloud account and no copy of the Parquet files outside that host. Amazon S3 offers the same API as a managed service, which is why it remains a later endpoint rather than the store of this deployment.
 \end{itemize}
@@ -360,11 +420,11 @@ The three leading open table formats---\textbf{Apache Hudi}, \textbf{Delta Lake}
 \textbf{Apache Iceberg} was selected as the analytical table format of the platform on the basis of the following architectural drivers:
 
 \begin{itemize}
-    \item \textbf{Engine-Agnostic, Vendor-Neutral Specification:} Iceberg is an open table specification, so a reader does not have to be the engine that writes the table. Spark Structured Streaming appends the Silver rows, and the offline training programme reads that same table through PyIceberg and the REST catalog. Maintenance stays in Spark.
+    \item \textbf{Engine-Agnostic, Vendor-Neutral Specification:} Iceberg is an open table specification, so a reader does not have to be the engine that writes the table. Spark Structured Streaming appends the Silver rows, and the offline training program reads that same table through PyIceberg and the REST catalogue. Maintenance stays in Spark.
 
     \item \textbf{ACID Transactions and Snapshot Isolation:} Each read binds to one table snapshot, so the long-running scan issued by an offline model-training routine observes a consistent state of the table while Spark keeps appending micro-batches to it.
-    Writers meet the other half of the mechanism, since publishing a new snapshot is a compare-and-set on the catalog entry that holds the current metadata pointer, which gives committers serializable isolation under an optimistic concurrency model: a writer carrying an outdated expectation fails and retries against the state it finds, rather than overwriting it.
-    The catalog is therefore what arbitrates the commit, and in this platform it is a REST service in front of a JDBC store (Section~\ref{subsec:iceberg-catalog-implementation}).
+    Writers meet the other half of the mechanism, since publishing a new snapshot is a compare-and-set on the catalogue entry that holds the current metadata pointer, which gives committers serialisable isolation under an optimistic concurrency model: a writer carrying an outdated expectation fails and retries against the state it finds, rather than overwriting it.
+    The catalogue is therefore what arbitrates the commit, and in this platform it is a REST service in front of a JDBC store (Section~\ref{subsec:iceberg-catalog-implementation}).
 
     \item \textbf{Safe Schema Evolution:} As robotic platforms evolve, their telemetry payloads may add new diagnostic fields or retire obsolete ones.
     Iceberg supports column addition, renaming, and reordering as a purely metadata-level operation, preserving backward compatibility without rewriting historical Parquet files.
@@ -374,7 +434,7 @@ The three leading open table formats---\textbf{Apache Hudi}, \textbf{Delta Lake}
 \label{subsec:arch-lakehouse-maintenance}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{subsec:lakehouse-maintenance-job}.}
 
-Silver commits every second so the operational publication stays current, and Bronze commits every 5~minutes because it only archives the raw topic. Both intervals still append small Parquet files, which introduces the \textit{small files problem} as an architectural side effect. Over continuous 24/7 industrial operation, appending new Parquet data files every few seconds produces tens of thousands of fragmented objects and inflates the commit snapshot tree within object storage. Left unmitigated, the cost is not hypothetical: in the first overnight soak test (Section~\ref{subsec:eval_phase1}, analysed in Section~\ref{subsec:eval_hardening}) the bucket reached 128~GiB while the Parquet telemetry it held came to 321~MB, the difference being over sixty-one thousand Iceberg metadata files, and the commit of a single micro-batch had grown from 180~ms to several seconds.
+Silver commits every second so the operational publication stays current, and Bronze commits every 5~minutes because it only archives the raw topic. Both intervals still append small Parquet files, which introduces the \textit{small files problem} as an architectural side effect. Over continuous 24/7 industrial operation, appending new Parquet data files every few seconds produces tens of thousands of fragmented objects and inflates the commit snapshot tree within object storage, causing both storage bloat and steadily increasing micro-batch commit latency. The empirical magnitude of this metadata growth and its resolution are evaluated in Chapter~\ref{chap:testing_evaluation} (Sections~\ref{subsec:eval_phase1} and~\ref{subsec:eval_hardening}).
 
 To prevent performance degradation without burdening the real-time ingestion path, the architecture incorporates an independent, decoupled \textbf{Lakehouse Maintenance Tier}. Compaction is kept out of the micro-batch, because the one-second trigger of the Silver job leaves a fixed budget for each batch while the cost of a rewrite grows with the data it consolidates: the few batches that carried it would overshoot the interval, and the publications that feed the dashboards and the detector would then arrive in bursts instead of steadily. Maintenance is therefore orchestrated as an auxiliary operational component operating outside the main Medallion data flow. Architecturally, the maintenance tier addresses three distinct optimisation concerns:
 \begin{enumerate}
@@ -382,7 +442,7 @@ To prevent performance degradation without burdening the real-time ingestion pat
     \item \textbf{Manifest Optimisation:} Re-indexing and defragmenting Iceberg manifest files and manifest lists, so query planning reads a smaller manifest set.
     \item \textbf{Snapshot and Metadata Expiration:} Purging historical snapshot metadata and unreferenced orphaned Parquet data files that have been superseded by compacted files, which is what bounds the storage the table occupies and the metadata a reader has to walk.
 \end{enumerate}
-The maintenance process is automated via a dedicated daemon that periodically asks the catalog for the current metadata document of each table, and triggers execution only when one of two operational thresholds is crossed, the size of that document or the number of snapshots it lists.
+The maintenance process is automated via a dedicated daemon that periodically asks the catalogue for the current metadata document of each table, and triggers execution only when one of two operational thresholds is crossed, the size of that document or the number of snapshots it lists.
 The two limits are set at a metadata document of 500~KB and 600 accumulated snapshots, the first bounding the metadata a client must fetch before planning a read, the second the commit history that is allowed to pile up before it is pruned.
 
 \section{Operational Store: QuestDB}
@@ -444,7 +504,7 @@ The training service reads the Silver table \texttt{fleet\_features}. Iceberg sn
 
 Preparation follows the order required to keep the fitted baseline honest:
 \begin{enumerate}
-    \item \textbf{Projection onto the detection subspace.} Training retains the channels the model may see, in a fixed order: forward linear velocity, yaw rate, battery voltage, current and temperature, and motor current, temperature and power. Records outside that subspace are discarded. The remainder are ordered by vehicle and by event time. The same list is what inference must apply, and it is held in the shared module \texttt{ml-common}.
+    \item \textbf{Projection onto the detection subspace.} Training retains the nine contracted channels the model may see, in a fixed order: forward linear velocity, yaw rate, battery voltage, current and temperature, motor current, temperature and power, and housing vibration RMS. Records outside that subspace are discarded. The remainder are ordered by vehicle and by event time. The same list is what inference must apply, and it is held in the shared module \texttt{ml-common}.
     \item \textbf{Chronological row split per vehicle, then windows.} Within each vehicle the telemetry rows are cut first: earlier rows form the training split and later rows the validation split. Sliding windows are then built independently on each side. A window never mixes two vehicles, and a window that contains a temporal gap is not emitted. The rows must be split before any window is cut because, with unit stride, the first validation window would otherwise reuse almost an entire training window's worth of samples; splitting the window list afterwards cannot prevent that leakage.
     \item \textbf{Standardisation fitted on the training rows only.} Mean and variance, later used in the scaling process, are estimated on the training rows. Those frozen parameters transform validation and live windows and do not participate in the estimate.
 \end{enumerate}
@@ -489,7 +549,7 @@ Once training of the reconstruction model had begun, each run had to leave a rec
 
 The same adoption closes a second gap. Without a common repository, the streaming job has no agreed place from which to take the model currently in force: a directory of checkpoints does not say which run is the latest one that should be served. The MLflow Model Registry is that repository. Each run publishes the fitted scaler together with the selected weights, and the network is registered as a version. Inference resolves the version marked for production and loads the scaler published with that same run, so live windows are standardised with the mean and variance of the training split. A later model reaches the stream by promotion, and the streaming topology stays unchanged.
 
-Storing a run is not the same as being able to compare it. MLflow places two runs in one table only when the keys are the same, so the runs that compete for promotion share one experiment and one vocabulary. A new fit of one cell is a new version of the registered model of that cell. A study that is not a candidate for the stream uses another experiment, so its keys stay out of that table. Table~\ref{tab:mlflow-names} gives the standard form of each name and one example. The parameters, metrics, tags and artifacts written on a run are listed in Appendix~\ref{app:training_run_record}.
+Storing a run is not the same as being able to compare it. MLflow places two runs in one table only when the keys are the same, so the runs that compete for promotion share one experiment and one vocabulary. A new fit of one cell is a new version of the registered model of that cell. A study that is not a candidate for the stream uses another experiment, so its keys stay out of that table. Table~\ref{tab:mlflow-names} gives the standard form of each name and one example. The parameters, metrics, tags and artefacts written on a run are listed in Appendix~\ref{app:training_run_record}.
 
 \begin{table}[H]
 \centering
@@ -533,7 +593,7 @@ A further choice on this path is what those two thresholds are allowed to mean. 
 \begin{table}[htbp]
 \centering
 \small
-\caption{Live score classes against the validation reconstruction error of the production run}
+\caption{Live score classes against the validation reconstruction error of the production run.}
 \label{tab:ml_score_thresholds}
 \vspace{0.2cm}
 \begin{tabular}{lll}
@@ -546,6 +606,8 @@ Anomaly & score $>$ anomaly & worse than every healthy validation window of the 
 \bottomrule
 \end{tabular}
 \end{table}
+
+To prevent isolated transient spikes from triggering spurious alerts, the live scoring job applies a consecutive-window persistence rule per vehicle before elevating the published class: a \texttt{SUSPICIOUS} classification requires five consecutive elevated windows, whereas an \texttt{ANOMALY} classification requires three consecutive windows above the anomaly threshold.
 
 \section{Fault Review and Classification}
 \label{sec:arch_fault_review}
@@ -579,9 +641,9 @@ Fault review is the component that keeps that record. It consumes \texttt{fleet-
   \label{fig:fault-review-architecture}
 \end{figure}
 
-Fault review keeps two kinds of row: the aggregates of each episode, which is what a card and a consolidation are drawn from, and one copy of every window it consumed, which is what a vector is measured from. The window that is measured is the scored window whose own span is centred on the highest score of the episode, where the score only fixes a centre: an event summarises the samples it scored, which end where its own score was written, so the event that measured the seconds around the peak is the one whose span is centred on them, and a span centred further than a quarter of the window away is refused rather than renamed. That one copy carries both halves of the vector, since it holds the median and the two tails of every plant channel over the samples the model scored together with the score, the class, the two thresholds and the nine error shares the detector published. Every percentile is then written as a deviation from the normal of that vehicle, an artefact the model version that scored the episode publishes beside its scaler, so no column of the vector carries the factory offset of the machine that produced it, and no column counts how many windows the episode held. No part of this read touches the operational store the boards query: the one fact a review needed beyond the event bus was that normal, and it travels with the model. The copy of the windows is itself kept for a bounded time, which is why the vector is written once, at the confirmation, and is never rebuilt from a live source afterwards.
+Fault review maintains two categories of persistent records in SQLite: episode-level aggregates (used to render review cards and track open episodes) and a rolling local copy of every scored window consumed from \texttt{fleet-anomalies} (used to compute feature vectors upon operator review). When an episode is confirmed, the service selects the scored window whose span is centred on the peak anomaly score of the episode; if no recorded window is centred within one quarter of a window length from that peak, vector extraction is skipped rather than misaligned. Each buffered window already holds the median and tail percentiles of every plant channel together with the reconstruction score, class, thresholds, and nine per-channel error shares. Channel percentiles are expressed as deviations from the vehicle-specific normal reference artefact published alongside the active model's scaler in MLflow, removing static vehicle offsets and episode-length bias without querying QuestDB. Because the local window buffer is kept for a bounded retention period, each feature vector is frozen once at confirmation time and never recomputed from live storage.
 
-What those two answers do is a state machine of its own, and it is worth drawing because the two halves of it are not one sequence. An episode is created by the first elevated window of a vehicle and keeps accumulating while it is open, which is a stored distinction rather than a figure of speech: the row is open while its end is unset, and the run of normal windows is what ends it. An ended episode waits: nothing expires a review, and an episode nobody answers is not a false alarm. The answer is what freezes the vector of the analysis window, and it is the only thing that does, because that vector is what the answer was measured with. One case falls outside that sequence: the window is centred on the worst window of the episode, so an answer given while the episode still runs arrives before the last seconds of its own interval exist, and it freezes nothing. The write that ends the episode measures it then, which is the first instant those seconds have been recorded and the first instant at which the answer has a vector to teach with. An answer can be withdrawn, which puts the episode back in the review list and takes the example it had left behind out of the store again. Only the relevant answer opens an incident, and that is where the second half begins: an incident is opened with the name the operator gave it, is attended to, waits for verification, and is closed by that operator saying the fault is gone. A name given without that verification is a claim the readings have not been asked about yet.
+The operator workflow forms a two-stage state machine, illustrated in Figure~\ref{fig:fault-review-lifecycle}. In the first stage, an episode opens upon the first elevated window for a vehicle, accumulates aggregates while open, and closes after a consecutive run of normal windows; closed episodes remain pending until reviewed, as unreviewed episodes are never expired or assumed to be false alarms. Confirming an episode freezes its feature vector and updates the corresponding mapper. If an operator submits a label while an episode is still open—before the post-peak half of the analysis window has been recorded—the confirmation is stored immediately, while vector extraction is deferred until the episode closes. Confirmations may also be withdrawn, returning the episode to the pending list and removing its training example. In the second stage, only episodes confirmed as relevant open a maintenance incident, which progresses through \texttt{OPEN}, \texttt{UNDER\_MAINTENANCE}, \texttt{RESOLUTION\_PENDING}, and \texttt{RESOLVED} (with a \texttt{REOPENED} transition if the fault recurs).
 
 \begin{figure}[H]
   \centering
@@ -661,13 +723,11 @@ What those two answers do is a state machine of its own, and it is worth drawing
     \draw[adv] (ireopen.east) -- (14.6,-14.8) -- (14.6,-9.2) -- (imaint.east);
   \end{tikzpicture}%
   }
-  \caption{Episode and incident states. An episode has three: only the answer it
-  gets opens anything. The lifecycle with a decision to make is the incident's,
-  and that is the one with five.}
+  \caption{Episode and incident lifecycle states.}
   \label{fig:fault-review-lifecycle}
 \end{figure}
 
-Three things the drawing leaves out, because none of them is a state. The measurement the close owes to an answer that arrived early is one: it changes no state, since the episode was already confirmed and closed, and an answer that only waited for its seconds teaches the same mapper as one given later. A service start makes the same measurement for the episodes that closed while it was stopped, because the close is not a promise that survives a restart, and a false alarm is the case that needs it most: being irrelevant, it opens no incident and so has no later step that could notice. Opening an \texttt{OPEN} incident measures the interval again and logs what both mappers would have said about it without that case in their examples, which is the reading the report scores and the reason a name given without a verification still teaches something. And confirming that the fault is gone retires the example the opening left behind and keeps the one the resolution measured, so a fault teaches the classifier once rather than twice; it is also where the disagreement witness is written, since a resolved incident with a later elevated episode of the same vehicle is reported rather than hidden, because the anomaly history does not tell whether the vehicle was moving.
+Figure~\ref{fig:fault-review-lifecycle} omits three background operations because they do not introduce additional lifecycle states: (i)~deferred vector extraction when an episode closes following an early operator confirmation; (ii)~startup recovery, which computes pending vectors for episodes that closed while the service was offline (particularly important for false positives, which do not open an incident that would trigger a later measurement); and (iii)~leave-one-out evaluation logging upon incident creation together with sample deduplication upon resolution, ensuring each confirmed fault updates the classifier once rather than twice while recording any subsequent disagreement if elevated episodes recur on the same vehicle after resolution.
 
 \begin{figure}[H]
   \centering
@@ -686,34 +746,34 @@ Three things the drawing leaves out, because none of them is a state. The measur
     eph/.style={draw=orange!70!black, fill=orange!8, rounded corners=2pt,
                 align=center, inner sep=4pt, text width=3.5cm},
   ]
-    \node[btitle] at (0,-0.35) {what the store knows, so a reload puts it back};
-    \node[btitle] at (0,-6.15) {what only this tab knows, so a reload erases it};
+    \node[btitle] at (0,-0.35) {Server-persisted states (SQLite)};
+    \node[btitle] at (0,-6.15) {Ephemeral client UI states (browser tab)};
     \draw[draw=green!50!black, fill=green!3, rounded corners=3pt, line width=0.9pt]
       (0,-0.55) rectangle (20.6,-4.95);
     \draw[draw=orange!70!black, fill=orange!4, densely dashed, rounded corners=3pt,
           line width=0.9pt] (0,-6.35) rectangle (20.6,-11.35);
 
     \node[sv]  (un)   at (3.0,-2.85)  {\textbf{Unanswered}\\
-      \textit{To review: the card offers the suggestion}};
-    \node[trap] (wait) at (8.2,-2.85) {\textbf{Answered, waiting}\\
-      \textit{still To review, still offering Accept}};
-    \node[sv]  (inc)  at (13.4,-2.85) {\textbf{Carried by an incident}\\
-      \textit{gone from To review: its states are\\ Figure~\ref{fig:fault-review-lifecycle}}};
-    \node[sv]  (fa)   at (18.2,-2.85) {\textbf{Learned as a false alarm}\\
-      \textit{Confirmed: only Undo is offered}};
+      \textit{Pending review: suggestion shown}};
+    \node[trap] (wait) at (8.2,-2.85) {\textbf{Confirmed, no incident}\\
+      \textit{Still pending review; Accept enabled}};
+    \node[sv]  (inc)  at (13.4,-2.85) {\textbf{Linked to incident}\\
+      \textit{Moved to incident workflow\\ (Figure~\ref{fig:fault-review-lifecycle})}};
+    \node[sv]  (fa)   at (18.2,-2.85) {\textbf{Marked false positive}\\
+      \textit{Confirmed: Undo available}};
 
-    \node[eph] (choose) at (3.0,-7.5)  {\textbf{Choosing}\\
-      \textit{the operator's own words}};
-    \node[eph] (send)  at (8.2,-7.5)   {\textbf{Sending}\\
-      \textit{every button of the card disabled}};
-    \node[eph] (bad)   at (8.2,-10.25) {\textbf{Refused}\\
-      \textit{the server's sentence, in an alert line}};
+    \node[eph] (choose) at (3.0,-7.5)  {\textbf{Selecting label}\\
+      \textit{Label selected or entered}};
+    \node[eph] (send)  at (8.2,-7.5)   {\textbf{Submitting}\\
+      \textit{Card controls disabled}};
+    \node[eph] (bad)   at (8.2,-10.25) {\textbf{Rejected}\\
+      \textit{Request rejected (HTTP error displayed)}};
 
     \node[init] (start) at (-1.9,-2.85) {};
-    \draw[arr] (start) -- node[lab, above] {the poll found it} (un.west);
+    \draw[arr] (start) -- node[lab, above] {poll received} (un.west);
 
     % the operator's own three
-    \draw[arr] ([xshift=-9mm]un.south) -- node[lab, right] {pick a label}
+    \draw[arr] ([xshift=-9mm]un.south) -- node[lab, right] {select label}
       ([xshift=-9mm]choose.north);
     \draw[arr] ([xshift=9mm]choose.north) -- node[lab, left] {Clear}
       ([xshift=9mm]un.south);
@@ -721,63 +781,40 @@ Three things the drawing leaves out, because none of them is a state. The measur
 
     % the four answers of the two calls one Accept is made of, fanned upward
     \draw[arr] ([xshift=-1.3cm]send.north) --
-      node[lab, align=right, anchor=east] {the label saved, the incident refused}
+      node[lab, align=right, anchor=east] {label saved; incident rejected}
       ([xshift=-1.3cm]wait.south);
     \draw[arr] (send.north east) -- (inc.south west);
-    \node[lab, anchor=west] at (9.6,-4.55) {both calls saved it};
+    \node[lab, anchor=west] at (9.6,-4.55) {both requests succeeded};
     \draw[arr, rounded corners=2pt] (send.east) -|
-      node[lab, above, pos=0.35] {the false alarm saved} (fa.south);
+      node[lab, above, pos=0.35] {false positive saved} (fa.south);
     \draw[arr] ([xshift=-1.3cm]send.south) -- node[lab, anchor=west]
-      {the first call failed} ([xshift=-1.3cm]bad.north);
+      {first request failed} ([xshift=-1.3cm]bad.north);
 
     % the two retries, and the answer the page reads to tell them apart
     \draw[arr] ([xshift=1.3cm]bad.north) -- node[lab, anchor=west, align=left]
-      {Accept again,\\ nothing was stored} ([xshift=1.3cm]send.south);
+      {Retry Accept,\\ nothing stored} ([xshift=1.3cm]send.south);
     \draw[arr] ([xshift=1.7cm]wait.south) --
       node[lab, anchor=west, align=left, pos=0.18]
-      {Accept again,\\ the answer was stored} ([xshift=1.7cm]send.north);
+      {Retry Accept,\\ label already stored} ([xshift=1.7cm]send.north);
 
     % the two the store decides, bridging above the row
     \draw[arr] (fa.north) -- ++(0,1.05) -| node[lab, above, pos=0.5] {Undo}
       (un.north);
     \draw[arr] (inc.north) -- ++(0,0.4) -| node[lab, above, pos=0.5]
-      {the link was removed} ([xshift=1.1cm]un.north);
+      {incident link removed} ([xshift=1.1cm]un.north);
 
     \draw[ret] ([xshift=-8mm]inc.south) -- ++(0,-0.6) -|
-      node[lab, above, pos=0.5] {a stale link set} ([xshift=6mm]wait.north);
+      node[lab, above, pos=0.5] {stale incident list} ([xshift=6mm]wait.north);
 
     \node[font=\scriptsize, text=black!70, anchor=west] at (0,-11.75)
-      {red: a state entered only by a failure};
+      {Red: state entered only after a partial or failed request};
   \end{tikzpicture}%
   }
-  \caption{The review card as the page holds it. The page keeps no state of its
-  own for an episode: it recomputes which of these it is in once a second, from
-  the episode list and the incident list, which are asked separately. That is what
-  the two bands are drawn for: the three states in the upper one come back after a
-  reload and the three in the lower one do not, so a reload erases the evidence of
-  a refusal and keeps the state the refusal left behind. Each arrow names the
-  event and not its consequence: of the two calls an Accept is made of, failing
-  the first leaves nothing stored and failing the second leaves the answer stored
-  and its incident missing, which the page draws as the same tab, the same card
-  and the same button it uses for an episode nobody has answered. The two ways
-  back are therefore the same button, and what tells them apart is not something
-  the page remembers but the stored answer it reads back.}
+  \caption{Review card states in the digital twin interface.}
   \label{fig:review-card-lifecycle}
 \end{figure}
 
-Figure~\ref{fig:review-card-lifecycle} is the machine the page implements, and it
-explains a refusal the operator meets before any of the storage rules of this
-section does. The page holds no state of its own for an episode: once a second it
-re-reads the episode list and the incident list and derives from them which card
-to draw, and where. The two lists are asked separately, so an episode can be put
-back in the review list by one of the two reads having failed while the other
-succeeded. And because an answer and its incident are two calls rather than one,
-failing the second leaves the episode in a state the page draws exactly as it
-draws an episode nobody has answered, with the reason in a line of text that the
-next attempt or a change of tab erases. Pressing that button again is the way out,
-and it is safe because the page asks the server whether the answer was stored
-instead of remembering it: with the answer stored, only the incident is sent
-again.
+Figure~\ref{fig:review-card-lifecycle} illustrates the client-side state machine of a review card in the digital twin interface. The frontend maintains no persistent episode state locally; instead, it polls the episode and incident endpoints once per second and derives each card's displayed state from the server response. Because accepting a fault label requires two sequential HTTP calls (\texttt{POST /confirm} followed by \texttt{POST /incidents}), a failure in the first call leaves nothing stored, whereas a failure in the second (for example, when an episode is still open and its post-peak analysis window is incomplete) leaves the confirmation persisted without an associated incident. Retrying \texttt{Accept} is idempotent because the frontend checks the server-persisted confirmation status and re-issues only the incident creation request once the episode has closed.
 
 \begin{figure}[H]
   \centering
@@ -816,35 +853,13 @@ again.
     \end{umlseqdiag}
   \end{tikzpicture}%
   }
-  \caption{One review, drawn with its own clock values, \texttt{t11} answering
-  \texttt{GearboxDegradation} fifty-five seconds into its episode. Every time is a
-  value this deployment recorded rather than a round number. The interval the
-  measurement wants is the sixty seconds centred on the worst window of the
-  episode, and at the moment of the answer that window was \texttt{17:49:10}, so
-  the interval reached to \texttt{17:49:40} while the log of the vehicle ended at
-  \texttt{17:49:17}: twenty-one seconds of it had not happened yet, and the first
-  logged window that could have measured it arrived at \texttt{17:49:25}, seven
-  seconds after the answer was given. The answer is kept and its incident is
-  refused; the last three messages are the deferred measurement, taken when the
-  episode closed, centred this time on the worst window of the whole episode,
-  ninety-one seconds after the answer. The other episode of that morning,
-  \texttt{17:19:29}, went through the same two calls four minutes after it opened:
-  its worst window was already behind it at \texttt{17:22:02}, so its vector was
-  frozen in the instant over \texttt{17:21:31} to \texttt{17:22:31} and its
-  incident opened at \texttt{17:24:04}.}
+  \caption{Worked sequence of an early operator review and deferred vector extraction.}
   \label{fig:review-worked-example}
 \end{figure}
 
+Figure~\ref{fig:review-worked-example} shows an actual recorded trace of this early-confirmation path for vehicle \texttt{t11}: when the operator confirmed \texttt{GearboxDegradation} 55~s after the episode opened, the 60~s window centred on the current peak (\texttt{17:49:10}) extended past the latest logged sample (\texttt{17:49:17}), so the label was stored, incident creation was rejected, and the feature vector was extracted automatically once the episode closed at \texttt{17:53:12}.
 
-
-
-
-
-
-
-
-
-The review this section describes is specified in Chapter~\ref{chap:requirements_analysis}: use case UC-04 in Section~\ref{sec:use_cases} is the requirement it implements, and Figure~\ref{fig:sd-classify} is the message sequence of one review, from the detection that opens the episode to the fit that an answer starts.
+The review workflow described in this section implements use case UC-04 (Chapter~\ref{chap:requirements_analysis}, Section~\ref{sec:use_cases}), whose high-level message sequence is shown in Figure~\ref{fig:sd-classify}.
 \section{Grafana Dashboards}
 \label{sec:arch_observability}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:grafana_implementation}.}

@@ -1,87 +1,100 @@
 % !TeX root = ../main.tex
 \chapter{Technologies}
 \label{chap:technologies}
-This chapter describes the tools and technologies used in the platform. It covers what each one is and what it does; the reasons for adopting the architectural components, together with the alternatives examined, are given in Chapter~\ref{chap:system_architecture}.
+This chapter describes the tools and technologies used across the platform, grouped by architectural subsystem. It summarises what each component is and what role it plays in the system; the architectural rationale and the alternatives evaluated for each layer are presented in Chapter~\ref{chap:system_architecture}.
 
-\section{Git}
-Git is a free, open source distributed version control system. It prioritises speed and efficiency, handling projects of any size while keeping the complete history of every change made to the code base~\cite{git}.
+Table~\ref{tab:tech_stack_overview} provides a high-level overview of the complete technological stack before each group is introduced in detail.
 
-\section{Bitbucket}
-Bitbucket is a Git-based code hosting and collaboration platform built for development teams. It brings together code review, automated testing and confident deployment in a single place, and it integrates natively with Jira and Trello so that the whole software team can coordinate around a shared project~\cite{bitbucket}.
+\begin{table}[htbp]
+\centering
+\caption{Summary of the technological stack grouped by architectural subsystem.}
+\label{tab:tech_stack_overview}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{Subsystem} & \textbf{Technologies} & \textbf{Role in the Platform} \\
+\midrule
+Development \& Tooling & Python, Rust, VS Code, Git, Bitbucket, Jira, Draw.io & Core implementation languages, version control, issue tracking, and diagramming \\
+Containerisation \& Edge & Docker, Node-RED & Service isolation, reproducible deployment, and factory workflow orchestration \\
+Messaging \& Streaming & Eclipse Mosquitto, Telegraf, Redpanda, Redpanda Console & VDA 5050 MQTT transport, edge bridging, Kafka-compatible event bus, and inspection \\
+Processing \& Lakehouse & Apache Spark, Apache Iceberg, MinIO, PostgreSQL & Structured Streaming jobs, ACID table format, S3 object storage, and metadata catalogue \\
+Observability \& Serving & QuestDB, Grafana & Low-latency time-series persistence and live operational dashboards \\
+ML, MLOps \& Review & PyTorch, scikit-learn, MLflow, FastAPI, SQLite, React, Three.js & Recurrent autoencoder training, scaling, model registry, fault-review API, and 3D twin \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-The industrial partner uses Bitbucket internally, so its adoption was treated as a non-functional requirement of the project.
+\section{Programming Languages and Development Tooling}
 
-\section{Jira}
-Jira is a project management tool that helps teams of any size plan, track and deliver work. It allows breaking large goals into manageable tasks, clarifying who is doing what and by when, and keeping everyone aligned around a single source of truth~\cite{jira}.
+\subsection{Python}
+Python is a general-purpose programming language with a mature ecosystem for data processing, web services, and machine learning~\cite{python}. Using a single runtime across streaming jobs, analytical libraries, and HTTP APIs keeps preprocessing and model logic consistent from ingestion through training and live inference. In this platform, the Spark jobs, the shared preprocessing contract, the offline training program, and the fault-review service are written in Python.
 
-\section{Docker}
-Docker is a suite of products that leverages operating-system-level virtualisation to deliver software in lightweight packages called containers. It automates application deployment so that workloads run consistently across different computing environments~\cite{docker}.
+\subsection{Rust}
+Rust is a systems programming language that guarantees memory safety at compile time and provides predictable performance without a garbage collector~\cite{rust}. Its asynchronous runtime is well suited to long-running services that publish telemetry at a steady rate. In this work, the vehicle simulator is written in Rust; it integrates the physical models of the drivetrain, battery, and thermal behaviour and publishes the resulting VDA 5050 state over MQTT.
 
-\section{Python}
-Python is a general-purpose programming language with a large ecosystem for data processing and machine learning. The same runtime can host analytical libraries, web services and streaming jobs, which keeps the processing code in one language from ingestion through to model training~\cite{python}.
+\subsection{Visual Studio Code}
+Visual Studio Code is a cross-platform source-code editor supporting debugging, syntax highlighting, code completion, refactoring, and integrated Git workflows~\cite{vscode}. Through language extensions for Python, Rust, Docker, and LaTeX, it served as the primary development environment throughout the project.
 
-The Spark jobs, the shared preprocessing contract and the offline training programme are written in Python.
+\subsection{Git, Bitbucket, and Jira}
+Git is a distributed version control system that tracks the complete revision history of the codebase while supporting branching and collaborative merges~\cite{git}. Bitbucket is a Git-based source-code hosting platform developed by Atlassian that provides repository management, pull-request reviews, and CI/CD integration~\cite{bitbucket}. Jira is an issue-tracking and agile project management platform used to plan sprints, break objectives into tasks, and monitor progress~\cite{jira}. Because EDAG uses Bitbucket and Jira internally, adopting both tools ensured direct alignment with the industrial partner's engineering workflow.
 
-\section{Rust}
-Rust is a systems programming language that guarantees memory safety at compile time and offers predictable performance without a garbage collector. Its asynchronous runtime is well suited to long-running services that must publish messages at a steady rate~\cite{rust}.
+\subsection{Draw.io}
+Draw.io is an open-source diagramming application used to produce architectural and conceptual diagrams for system documentation~\cite{drawio}.
 
-The vehicle simulator is written in Rust. It integrates the physical models of the drivetrain, the battery and the thermal behaviour, and publishes the resulting state over MQTT.
+\section{Containerisation and Edge Orchestration}
 
-\section{Visual Studio Code}
-Visual Studio Code is an editor developed by Microsoft, available on Windows, Linux, macOS and web browsers. It provides debugging support, syntax highlighting, intelligent code completion, snippets, code refactoring and built-in version control through Git. Its look and behaviour can be tailored through themes, keyboard shortcuts and preferences, and its functionality can be extended with plugins, including turning it into a full IDE for other programming languages~\cite{vscode}.
+\subsection{Docker}
+Docker provides operating-system-level virtualisation through lightweight containers, packaging each service together with its runtime dependencies so that workloads execute consistently across environments~\cite{docker}. Combined with Docker Compose, it defines the multi-container topology, bridge networks, volumes, and startup dependencies of the entire platform.
 
-\section{MQTT Broker: Mosquitto}
-An MQTT message broker is the central component that enables communication between clients and IoT devices over the MQTT protocol. It works on a publish-subscribe (pub/sub) messaging model: the broker receives messages from publishers, validates their publishing rights, queues them according to their Quality of Service (QoS) level and routes them to the authorised subscribers.
+\subsection{Node-RED}
+Node-RED is a flow-based programming environment for connecting devices, APIs, and messaging brokers~\cite{nodered}. A flow is represented as a directed graph of nodes; its built-in MQTT nodes provide a direct way to implement and adjust industrial orchestration logic—such as dispatching continuous production missions to simulated AGVs—without building a custom fleet-management server from scratch.
 
-Eclipse Mosquitto is an open source (EPL/EDL licensed) message broker implementing MQTT protocol versions 5.0, 3.1.1 and 3.1. Its lightweight footprint makes it suitable for any device, from low power single board computers to full servers~\cite{eclipse_mosquitto}.
+\section{Industrial Messaging and Event Streaming}
 
-\section{Diagrams: Draw.io}
-Draw.io is an open source graph drawing application. It is used to translate the ideas and the architecture of the system into diagrams that can be documented on paper~\cite{drawio}.
+\subsection{Eclipse Mosquitto (MQTT Broker)}
+An MQTT message broker mediates communication between IoT clients under a publish-subscribe messaging model: it receives messages from publishers, enforces Quality of Service (QoS) delivery semantics, and routes payloads to subscribed clients. Eclipse Mosquitto is an open-source broker implementing MQTT versions 5.0, 3.1.1, and 3.1 with a lightweight footprint suitable for both edge devices and server deployments~\cite{eclipse_mosquitto}.
 
-\section{Data Streaming Platform: Redpanda}
-Redpanda is a data streaming platform compatible with the Apache Kafka API~\cite{kafka_api} that delivers fault-tolerant message streaming with a simpler architecture and lower latency~\cite{redpanda}.
+\subsection{Telegraf}
+Telegraf is an open-source server agent for collecting, transforming, and forwarding metrics and events~\cite{telegraf}. Its plugin architecture includes an MQTT consumer, a Kafka-compatible producer and consumer, and a QuestDB output plugin, allowing a single configurable agent to bridge edge MQTT telemetry into Redpanda and forward live anomaly and feature streams into the time-series database.
 
-Redpanda Console is a web interface for clusters that speak the Kafka protocol. It exposes topics, individual records, consumer groups and the administrative API of the broker~\cite{redpanda_console}.
+\subsection{Redpanda and Redpanda Console}
+Redpanda is a distributed event-streaming platform compatible with the Apache Kafka API~\cite{kafka_api} that provides fault-tolerant, low-latency streaming without external coordination dependencies such as ZooKeeper~\cite{redpanda}. Redpanda Console is a web interface for Kafka-compatible clusters that exposes topics, individual messages, consumer groups, and broker metadata for inspection and debugging~\cite{redpanda_console}.
 
-\section{Telemetry Bridge: Telegraf}
-Telegraf is an open-source agent for collecting, processing and forwarding metrics and events. Its plugin set includes an MQTT consumer and a producer for the Kafka API, so a single process can move messages from a broker into an event bus without a custom service~\cite{telegraf}.
-It can also bridge Kafka topics to a time-series database, which is what feeds the observability layer of the system.
+\section{Stream Processing and Data Lakehouse}
 
-\section{Apache Spark}
-Apache Spark is a unified analytics engine for large-scale data processing. It offers high-level APIs in Java, Scala, Python and R on top of an optimised engine capable of executing general execution graphs. Its ecosystem includes Spark SQL for SQL and structured data processing, the pandas API on Spark for pandas workloads, MLlib for machine learning, GraphX for graph processing, and Structured Streaming for incremental computation and stream processing~\cite{apache_spark}.
+\subsection{Apache Spark}
+Apache Spark is a unified analytics engine for large-scale batch and stream processing, offering high-level APIs in Python, Java, Scala, and R~\cite{apache_spark}. Its ecosystem includes Spark SQL for structured queries and Structured Streaming for incremental micro-batch processing, which powers the Bronze ingestion, Silver feature-extraction, and real-time anomaly-scoring jobs in this platform.
 
-\section{Apache Iceberg}
-Apache Iceberg is an open table format built for large analytical datasets stored in data lakes. Instead of treating the lake as a plain collection of files, Iceberg manages them as real tables, adding database-like capabilities such as schema evolution, time travel and more efficient query planning on top of object storage. This improves the reliability, performance and flexibility of modern data architectures, letting analysts, data scientists and engineers query the lake as they would a conventional database~\cite{apache_iceberg}.
+\subsection{Apache Iceberg}
+Apache Iceberg is an open table format designed for large analytical datasets stored on object storage~\cite{apache_iceberg}. Rather than managing a data lake as an unstructured set of Parquet files, Iceberg tracks table state through immutable snapshots, providing ACID transactions, schema evolution, hidden partitioning, and time-travel queries on top of object storage.
 
-\section{Object Storage: MinIO}
-MinIO is an open-source object storage server that implements the Amazon S3 API. It targets high-throughput reads and writes, runs as a single node or as a distributed cluster, and answers reads and listings with the read-after-write consistency that lets the files of a snapshot be opened as soon as the catalog has published the commit that points at them~\cite{minio}.
+\subsection{MinIO}
+MinIO is an open-source object storage server implementing the Amazon S3 API~\cite{minio}. It provides high-throughput reads and writes with strong read-after-write consistency, ensuring that data files committed in an Iceberg snapshot are immediately readable once the catalogue publishes the commit. In this platform, MinIO stores all Iceberg Parquet data files, metadata files, and Spark Structured Streaming checkpoints within a dedicated bucket.
 
-It is the storage layer of the data lakehouse. Iceberg tables, their Parquet data files and the Spark streaming checkpoints are kept in one bucket, which both the streaming jobs and the offline training programme access through the S3 protocol.
+\subsection{PostgreSQL}
+PostgreSQL is an open-source relational database management system supporting ACID transactions and standard SQL. Within the platform, PostgreSQL acts as the relational metadata store backing both the Apache Iceberg REST/JDBC catalogue (recording current snapshot pointers) and the MLflow tracking server (storing experiment parameters, metrics, and registered model metadata).
 
-\section{Time Series Database: QuestDB}
-QuestDB is an open source time-series database engineered for low latency. Its column-oriented, time-partitioned storage engine, together with memory-mapped files and vectorised (SIMD) execution, supports high-throughput ingestion and millisecond-level analytical queries. SQL is extended with time-series operators such as SAMPLE BY, LATEST ON and ASOF JOIN~\cite{questdb}.
+\section{Operational Storage and Observability}
 
-\section{Grafana}
-Grafana is an open-source visualisation and analytics tool. Backends are reached through data source plugins, each of which speaks the protocol of the store it connects to, so a single interface can present data held in different places~\cite{grafana}. Its natural target is the time-series database (TSDB), where rows of timestamped values map straight onto graphs and a panel is assembled by configuration rather than by writing an interface, which is what makes Grafana the usual way of turning a TSDB into dashboards.
+\subsection{QuestDB}
+QuestDB is an open-source time-series database engineered for low-latency ingestion and analytical querying~\cite{questdb}. Its column-oriented, time-partitioned storage engine, combined with memory-mapped files and vectorised (SIMD) execution, supports high-throughput writes via the InfluxDB Line Protocol (ILP) and millisecond-level SQL queries extended with time-series clauses such as \texttt{SAMPLE BY}, \texttt{LATEST ON}, and \texttt{ASOF JOIN}.
 
-\section{MLflow}
-MLflow is an open-source platform for managing the machine learning lifecycle, providing capabilities for experiment tracking, parameter and metric logging, artifact storage, model versioning, and deployment management.
-It helps ensure reproducibility, traceability, and governance of machine learning workflows~\cite{mlflow}.
+\subsection{Grafana}
+Grafana is an open-source visualisation and observability platform~\cite{grafana}. It connects to heterogeneous backends through data-source plugins and maps timestamped rows onto interactive dashboards and alert panels through declarative configuration, serving as the primary engineering interface for monitoring live vehicle telemetry and anomaly scores stored in QuestDB.
 
-\section{PyTorch}
-PyTorch is an open-source machine learning framework for building, training, and deploying deep learning models.
-It provides a flexible tensor computation library with automatic differentiation, enabling efficient development of neural network architectures and AI applications~\cite{pytorch}.
+\section{Machine Learning, MLOps, and Interactive Review}
 
-\section{scikit-learn}
-scikit-learn is an open-source library of classical machine learning algorithms and preprocessing transformers. Its estimators share a fit and transform interface, which separates the moment at which statistics are estimated from the moment at which they are applied to new data~\cite{scikit-learn}.
+\subsection{PyTorch}
+PyTorch is an open-source deep learning framework providing GPU- and CPU-accelerated tensor computation with automatic differentiation~\cite{pytorch}. It is used to define, train, and export the recurrent autoencoder architectures (GRU-AE, LSTM-AE, and RNN-AE) evaluated in this work.
 
-The training pipeline uses it to standardise each telemetry channel on the training rows only. The fitted transformer is stored beside the network weights, so that live scoring reuses the same scale.
+\subsection{scikit-learn}
+scikit-learn is an open-source library of classical machine learning algorithms and preprocessing transformers sharing a unified \texttt{fit}/\texttt{transform} interface~\cite{scikit-learn}. The training pipeline uses it to standardise each telemetry channel exclusively on training rows and to fit the lightweight operator-guided relevance and fault-attribution classifiers; fitted transformers are stored alongside model weights so live scoring applies the exact same scaling.
 
-\section{Factory Orchestrator: Node-RED}
-Node-RED is a flow-based programming tool for connecting devices, APIs and online services. A flow is a graph of nodes, and the MQTT nodes make it a practical way to prototype industrial control logic without writing a dedicated service~\cite{nodered}.
+\subsection{MLflow}
+MLflow is an open-source platform for managing the machine learning lifecycle, providing experiment tracking, parameter and metric logging, artefact storage, model versioning, and alias-based deployment management~\cite{mlflow}. It decouples offline training from live Spark scoring by serving versioned models and preprocessing artefacts under a stable alias.
 
-\section{Web Frontend: React and Three.js}
-React is a JavaScript library for building user interfaces from components. A screen is described once as a function of its state, and the library decides which parts of the rendered output have to change when that state moves~\cite{react}. Three.js is a JavaScript library for three-dimensional graphics that renders through the WebGL interface of the browser, so a scene of meshes, materials and lights runs without a native plug-in~\cite{threejs}. React Three Fiber joins the two by exposing a Three.js scene graph as React components, which lets a mesh be declared and updated the same way as any other element of the interface. An interface written this way is compiled ahead of time into static HTML, JavaScript and assets, so serving it needs a plain web server rather than an application runtime.
+\subsection{FastAPI and SQLite}
+FastAPI is a Python web framework for HTTP APIs built on the ASGI specification~\cite{fastapi}. Route handlers rely on standard Python type hints to validate incoming requests and generate an OpenAPI specification automatically. In this platform, FastAPI powers the \texttt{fault-review} backend, paired with SQLite—an embedded, file-backed relational database—to persist detected anomaly episodes, operator confirmations, frozen feature vectors, and maintenance incidents with minimal operational overhead.
 
-\section{Web Services: FastAPI}
-FastAPI is a Python web framework for HTTP services built on the ASGI server interface. A handler is an ordinary typed function: the type hints of its arguments define how incoming requests are parsed and validated, and the same definitions yield an OpenAPI document of the interface, so the contract of the service is published without being written twice~\cite{fastapi}.
+\subsection{React and Three.js}
+React is a component-based JavaScript library for building interactive web interfaces as declarative functions of application state~\cite{react}. Three.js is a JavaScript library for three-dimensional graphics rendered in the browser via WebGL without native plug-ins~\cite{threejs}. React Three Fiber exposes the Three.js scene graph as React components, enabling the 3D digital twin and operator review dashboard to be compiled ahead of time into static HTML, JavaScript, and assets served by a lightweight web server.

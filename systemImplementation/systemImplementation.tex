@@ -45,18 +45,45 @@ A container reaches another service by the Docker name of that service, and that
 \begin{itemize}
     \item \texttt{mqtt-net} is the MQTT network. The simulator, Mosquitto, the factory orchestrator and Telegraf join it, because the vehicles, the orders and the bridge all speak to the broker. The digital twin container joins it as well: the browser reads the plant on the published WebSocket port, while the container proxies the services catalogue to the health probe, and the probe joins this network to check Mosquitto.
     \item \texttt{redpanda-net} is the Kafka network of the Redpanda broker. The broker, \texttt{redpanda-init}, Redpanda Console, Telegraf and the Spark jobs that read or write a topic join it. Fault review joins it to consume \texttt{fleet-anomalies}. The digital twin joins it so that the same proxy can reach fault review, which is not attached to \texttt{mqtt-net}.
-    \item \texttt{lakehouse-net} is the analytical store. MinIO, the bucket initialisation, the Iceberg REST catalog and the PostgreSQL database that holds the catalog pointers join it, together with the Spark jobs that commit a table, the maintenance job, and the training container that reads the Silver table.
+    \item \texttt{lakehouse-net} is the analytical store. MinIO, the bucket initialisation, the Iceberg REST catalogue and the PostgreSQL database that holds the catalogue pointers join it, together with the Spark jobs that commit a table, the maintenance job, and the training container that reads the Silver table.
     \item \texttt{questdb-net} is the operational store. QuestDB, \texttt{questdb-init}, Telegraf and Grafana join it. Fault review does not join it: a review is measured over the copy of the windows the service itself consumed, so no part of a review reads a store that expires.
     \item \texttt{ml-net} is the network of the model registry. MLflow, the training container, the evaluation container and the inference job join it. Fault review joins it to record a mapper fit.
 \end{itemize}
 
-The health probe joins all five networks, because each check uses the internal name of the target. A service that does not need a given interface is left off that network, so the simulator has no route to Redpanda and Grafana has no route to the lakehouse.
+The health probe joins all five networks, because each check uses the internal name of the target. A service that does not need a given interface is left off that network, so the simulator has no route to Redpanda and Grafana has no route to the lakehouse. Table~\ref{tab:docker_network_matrix} summarises the network attachment of every service.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Attachment of platform services to the five Docker bridge networks.}
+\label{tab:docker_network_matrix}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabularx}{\textwidth}{@{}X c c c c c@{}}
+\toprule
+\textbf{Service / Container Group} & \texttt{mqtt} & \texttt{redpanda} & \texttt{lakehouse} & \texttt{questdb} & \texttt{ml} \\
+\midrule
+Simulator, Mosquitto, Node-RED & $\checkmark$ & -- & -- & -- & -- \\
+Digital Twin (\texttt{digital-twin}) & $\checkmark$ & $\checkmark$ & -- & -- & -- \\
+Telemetry Bridge (\texttt{telegraf}) & $\checkmark$ & $\checkmark$ & -- & $\checkmark$ & -- \\
+Redpanda, \texttt{redpanda-init}, Console & -- & $\checkmark$ & -- & -- & -- \\
+Spark Bronze \& Silver jobs & -- & $\checkmark$ & $\checkmark$ & -- & -- \\
+Spark Anomaly Detector & -- & $\checkmark$ & $\checkmark$ & -- & $\checkmark$ \\
+Spark Maintenance & -- & -- & $\checkmark$ & -- & -- \\
+MinIO, \texttt{createbuckets}, Iceberg REST, PostgreSQL & -- & -- & $\checkmark$ & -- & -- \\
+QuestDB, \texttt{questdb-init}, Grafana & -- & -- & -- & $\checkmark$ & -- \\
+MLflow Server & -- & -- & -- & -- & $\checkmark$ \\
+Training (\texttt{ml-train}) \& Evaluation & -- & -- & $\checkmark$ & -- & $\checkmark$ \\
+Fault Review (\texttt{fault-review}) & -- & $\checkmark$ & -- & -- & $\checkmark$ \\
+Health Probe (\texttt{platform-portal}) & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \subsection{Modular Service Configuration}\label{subsec:modular-service-configuration}
 To improve modularity, maintainability and deployment portability, all infrastructure dependencies are configured externally through environment variables.
 Rather than hardcoding service endpoints, credentials or storage locations within the application source code, each component retrieves its configuration at runtime from the shared \texttt{.env} file. 
 This design allows individual services to be replaced without requiring modifications to the application logic.
-As a consequence, Spark jobs, Kafka clients, Iceberg catalogs and storage backends remain loosely coupled and can be adapted to different deployment environments through configuration only.  
+As a consequence, Spark jobs, Kafka clients, Iceberg catalogues and storage backends remain loosely coupled and can be adapted to different deployment environments through configuration only.  
 This enables the same container images to be reused across development, testing and production deployments. 
 For example, the current implementation uses Redpanda as the streaming platform: 
 
@@ -134,6 +161,33 @@ The voltage at the pack terminals is the open-circuit voltage minus the drop acr
 A fuller battery model would add a capacitive polarisation branch, a voltage that builds and decays over seconds after a change of current. That branch is left out. It cannot be calibrated without pulse tests, and it is the smaller part of the sag. Its resistance is folded into the internal resistance, $0.050\,\Omega$. What remains is a sag that appears and disappears with the current.
 
 While discharging, state of charge falls in proportion to the current drawn, scaled by a wall-clock factor $k_{\mathrm{dis}}$ (\texttt{discharge\_multiplier}). $k_{\mathrm{dis}} = 1$ is the unscaled count. Charging is not multiplied. The charger is set to half the current that would fill the pack in one hour, called $0.5\mathrm{C}$, so a full charge takes about two hours. The factor changes only the slope of state of charge. Current, voltage and temperature stay those of the electrical model. The fleet runs at $k_{\mathrm{dis}} = 2$. Continuous driving then drains the pack at about $12\,\%/\mathrm{h}$, about eight hours from full to empty.
+
+Table~\ref{tab:sim_physical_params} summarises the nominal physical, kinematic, electrical, and sensor-noise parameters configured in the extended vehicle simulator.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Summary of nominal physical, electrical, and transducer parameters in the extended AGV simulator.}
+\label{tab:sim_physical_params}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{Subsystem} & \textbf{Parameter} & \textbf{Nominal Value / Behaviour} \\
+\midrule
+Chassis \& Kinematics & Track width / wheel radius & $0.50\,\mathrm{m}$ track width; $0.10\,\mathrm{m}$ wheel radius \\
+ & Gearbox reduction ratio & $i_g = 10$ (straight cruise $1\,\mathrm{m/s} \approx 100\,\mathrm{rad/s}$ rotor speed) \\
+ & Yaw rate limit / tick & Max $1\,\mathrm{rad/s}$, slew rate $1\,\mathrm{rad/s^2}$ on $50\,\mathrm{ms}$ ticks; spot turn $>20^\circ$ \\
+\addlinespace
+Electrical \& Battery & Internal resistance & $0.050\,\Omega$ (includes folded polarisation resistance) \\
+ & Discharge / charge rate & $k_{\mathrm{dis}} = 2$ ($\approx 12\,\%/\mathrm{h}$ driving); $0.5\mathrm{C}$ charger ($\approx 2\,\mathrm{h}$ full charge) \\
+ & State publish / electrical step & $1.05\,\mathrm{s}$ VDA~5050 state cadence; $1\,\mathrm{ms}$ electrical integration step \\
+\addlinespace
+Transducers \& Noise & Vibration RMS baseline & $\approx 1.5\,\mathrm{mm/s}$ at $1\,\mathrm{m/s}$ cruise; Gaussian noise $\sigma = 0.02\,\mathrm{mm/s}$ \\
+ & Sensor drift & Winding thermistor: $0.02\,^{\circ}\mathrm{C/h}$; motor Hall gain: $0.1\,\%/\mathrm{h}$ \\
+ & Quantisation & ADC quantisation on currents/voltages; encoder count on rotor speed \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \subsection{Physical Fault Injection}
 \label{subsec:fault_injection}
@@ -234,21 +288,28 @@ This section describes the process that bridges the tiers set out in Chapter~\re
 \label{subsec:telegraf_integration}
 \textit{Architectural counterpart: Chapter~\ref{chap:system_architecture}, Section~\ref{subsec:arch_mqtt_ingestion}.}
 
-The service is \texttt{telemetry-bridge}, Listing~\ref{lst:telemetry-bridge-compose}. It joins \texttt{mqtt-net}, \texttt{redpanda-net} and \texttt{questdb-net}. The configuration is mounted read-only, and the broker addresses are taken from the environment, so the same image can be pointed at another broker without rewriting the file. The bridge starts only after the broker is healthy, \texttt{redpanda-init} has created the topics, and \texttt{questdb-init} has applied the SQL files. That order matters because Redpanda, in the development mode used here, would otherwise create a missing topic with one partition instead of 4, and QuestDB would otherwise create a missing table from the first line.
+The bridging agent runs as the \texttt{telemetry-bridge} service (Listing~\ref{lst:telemetry-bridge-compose}), attached to \texttt{mqtt-net}, \texttt{redpanda-net}, and \texttt{questdb-net}. Its configuration (Listing~\ref{lst:telegraf-conf} in Appendix~\ref{sec:app_telegraf}) is mounted read-only while broker endpoints are injected through environment variables. The container starts only after Mosquitto is healthy, \texttt{redpanda-init} has created the four-partition topics, and \texttt{questdb-init} has applied the table DDL—preventing either backend from auto-creating under-provisioned topics or untyped tables on the first message.
 
-\paragraph{From Mosquitto to Redpanda.}
-The state has to leave Mosquitto and enter Redpanda while the vehicles remain on MQTT, so Telegraf subscribes on \texttt{mqtt-net} and publishes on \texttt{redpanda-net}, whereas the simulator and Mosquitto have no route of their own into the Kafka network.
+Table~\ref{tab:telegraf_routes} summarises the two protocol-bridging routes handled by this single agent.
 
-Only the state topic is carried across. The subscription \texttt{uagv/v2/+/+/state} matches every manufacturer and every serial number, whereas orders, instant actions, and the \texttt{connection} and \texttt{visualization} topics remain on MQTT for the orchestrator and the vehicles. The payload is kept as a single string, which means the bridge stores the JSON without parsing it, and the renaming and the checks are left to the Spark Bronze job.
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Summary of the two protocol-bridging routes executed by \texttt{telemetry-bridge}.}
+\label{tab:telegraf_routes}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l l l X@{}}
+\toprule
+\textbf{Route} & \textbf{Source} & \textbf{Target} & \textbf{Keying, Format \& Delivery Semantics} \\
+\midrule
+Edge $\rightarrow$ Bus & Mosquitto (\texttt{uagv/v2/+/+/state}) & Redpanda (\texttt{fleet-vda5050-state}) & Raw JSON preserved as string; Kafka key \texttt{source\_asset\_key} (\texttt{<manufacturer>:<serial>}, e.g., \texttt{rikeb:t11}--\texttt{t15}); 5 routing headers; Zstandard compression; 1\,s flush; MQTT QoS~1 persistent session (\texttt{telegraf-vda5050-bridge}); idempotent Kafka producer \\
+\addlinespace
+Bus $\rightarrow$ TSDB & Redpanda (\texttt{fleet-features}, \texttt{fleet-anomalies}) & QuestDB (HTTP port 9000, ILP) & Separate consumer groups per topic; JSON parsed into typed fields and string tags (identity via \texttt{agv\_id} and \texttt{key}); \texttt{timestamp} mapped as designated time; written via InfluxDB Line Protocol \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-From that topic the bridge reads the manufacturer and the serial number, and it builds the key \texttt{source\_asset\_key} in the form \texttt{<manufacturer>:<serial\_number>}. On the fleet specified for the Node-RED factory use case (Section~\ref{subsec:factory-orchestrator-implementation}), the vehicles run from \texttt{rikeb:t11} to \texttt{rikeb:t15}. That key becomes the Kafka record key, so the states of one vehicle hash to one partition and keep their order, while two manufacturers that reuse a serial number do not collide. The body written to \texttt{fleet-vda5050-state} is still the original string. Five headers travel with it, naming the serial, the manufacturer, the key, the message type and the original MQTT topic, and the record is compressed with Zstandard. Whatever has arrived since the previous write is sent on once a second, and if Redpanda is not yet accepting connections when the process starts, the output retries instead of exiting. The configuration is Listing~\ref{lst:telegraf-conf} in Appendix~\ref{sec:app_telegraf}.
-
-The subscription uses Quality of Service 1 and a persistent session under the fixed client identifier \texttt{telegraf-vda5050-bridge}, and a message is confirmed to Mosquitto only once Redpanda has accepted the record. While Telegraf is away and Mosquitto is still up, the broker therefore keeps those messages and returns them when the same client comes back, and the queue also survives a restart of Mosquitto because persistence is enabled. If instead Redpanda stops accepting writes, the unconfirmed states sit in that same queue. The broker default holds about 1000 messages, which this configuration leaves unchanged, so five vehicles fill it in about three minutes. A state the simulator never published, because Mosquitto itself was down, is not recovered afterwards. Idempotent writes on the producer then keep a retry from storing a second copy of a record that Redpanda had already accepted.
-
-\paragraph{From Redpanda to QuestDB.}
-The same \texttt{telemetry-bridge} is the path into QuestDB. A name filter keeps the MQTT metric on the Kafka output, and puts \texttt{fleet-features} and \texttt{fleet-anomalies} on the QuestDB output. Each of those two consumers has its own group, so a restart continues from the last committed record rather than from the start of the topic.
-
-The value is parsed as JSON. The field \texttt{timestamp} is the designated time. Strings that name a vehicle, a map, a model, or a channel are tags, and the measurements are typed fields, so the line protocol matches the columns the SQL has already declared. The write is InfluxDB line protocol over HTTP, posted to port 9000 of QuestDB, which is the same port as the console. The Kafka key is not a column: the identity is inside the JSON. \texttt{agv\_id} is the serial number, and \texttt{key} is \texttt{manufacturer:\allowbreak serialNumber}.
+On the edge-to-bus route, only VDA~5050 \texttt{state} messages cross into Redpanda, leaving orders, instant actions, \texttt{connection}, and \texttt{visualization} on MQTT for the orchestrator and digital twin. Because Mosquitto confirms delivery only after Redpanda acknowledges the record, transient broker or bridge restarts buffer up to the default 1,000 queued messages (roughly three minutes for five vehicles) without duplicating accepted records. On the bus-to-TSDB route, independent consumer groups ensure each restart resumes from the last committed offset rather than replaying from the beginning of the topic.
 
 \section{Stream Processing Layer: Apache Spark Implementation}
 \label{sec:spark-implementation}
@@ -267,82 +328,58 @@ The container initialisation is governed by health-check and completion dependen
     \item It waits for the \texttt{redpanda} broker to report a healthy cluster status.
     \item It awaits the successful execution of \texttt{redpanda-init}, which creates \texttt{fleet-vda5050-state}, \texttt{fleet-features} and \texttt{fleet-anomalies}, before the jobs are submitted.
     \item It requires \texttt{minio} to be started and the \texttt{createbuckets} utility container to successfully complete bucket initialisation (\texttt{lakehouse}).
-    \item It waits until the Iceberg REST catalog (\texttt{iceberg-rest}) is healthy before performing the first metadata commits.
+    \item It waits until the Iceberg REST catalogue (\texttt{iceberg-rest}) is healthy before performing the first metadata commits.
 \end{itemize}
 
 Once all dependencies are satisfied, streaming execution is launched using \texttt{spark-submit} in local client mode (\texttt{local[*]}), dynamically resolving the required Kafka integration library (\texttt{spark-sql-kafka-0-10}) and Amazon S3A connector (\texttt{hadoop-aws}).
 
-\subsection{Jobs} 
-The streaming layer is implemented through a set of dedicated Spark Structured Streaming jobs, each responsible for a specific stage of the data pipeline. 
-Three streaming data-path jobs compose the Medallion pipeline: 
-  \begin{itemize} 
-    \item \texttt{fleet\_vda5050\_state\_writer}: Persists raw VDA 5050 telemetry from Kafka into the Bronze storage layer. 
-    \item \texttt{fleet\_features\_writer}: Extracts, transforms and enriches telemetry into a machine-learning-ready feature representation. The curated features are persisted into the Silver storage layer and simultaneously published to \texttt{fleet-features}. 
-    \item \texttt{anomaly\_detector}: Scores the live feature stream and publishes each window to \texttt{fleet-anomalies} and persists the scored anomalies into the Gold storage layer.
-  \end{itemize} In addition, an auxiliary operational job (\texttt{spark-maintenance}) executes asynchronously outside the streaming data flow to perform automated compaction and metadata maintenance on the Iceberg tables.
+\subsection{Jobs}
+The streaming layer comprises three Medallion data-path jobs plus an asynchronous maintenance service. Table~\ref{tab:spark_jobs_summary} summarises their inputs, egress sinks, trigger cadences, and checkpoint strategies.
 
-  The three streaming jobs follow two distinct egress topologies. The Bronze ingestion job adheres to a single-sink pattern, persisting raw telemetry payloads exclusively into Apache Iceberg. Conversely, both the Silver feature engineering job and the Gold inference job implement a dual-sink pattern, concurrently fanning out each micro-batch across analytical persistence and real-time event streaming:
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Summary of Apache Spark Structured Streaming and maintenance jobs.}
+\label{tab:spark_jobs_summary}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l l X c l@{}}
+\toprule
+\textbf{Job / Script} & \textbf{Input} & \textbf{Output Sink(s)} & \textbf{Cadence} & \textbf{Checkpoint} \\
+\midrule
+Bronze (\texttt{fleet\_vda5050\_state\_writer.py}) & \texttt{fleet-vda5050-state} & Single sink: \texttt{lakehouse.bronze.\allowbreak fleet\_vda5050\_state} & 5\,min & MinIO S3 \\
+Silver (\texttt{fleet\_features\_writer.py}) & \texttt{fleet-vda5050-state} & Dual sink: \texttt{lakehouse.silver.\allowbreak fleet\_features} + \texttt{fleet-features} & 1\,s & MinIO S3 \\
+Inference (\texttt{anomaly\_detector.py}) & \texttt{fleet-features} & Dual sink: \texttt{lakehouse.gold.\allowbreak fleet\_anomalies} + \texttt{fleet-anomalies} & 1\,s & Local (reset on start) \\
+Maintenance (\texttt{maintenance.py}) & REST catalogue metadata & Compacts Bronze, Silver, and Gold tables & On threshold (10\,min poll) & Stateless \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-  \paragraph{Dual-sink streaming pattern:}
-  The dual-sink design bifurcates data egress across two complementary storage tiers:
-    \begin{itemize}
-      \item \textbf{Analytical persistence (MinIO / Iceberg):} The Silver job appends curated feature rows to \texttt{lakehouse.silver.\allowbreak fleet\_features} to serve historical scans and offline model retraining, whilst the Gold inference job appends scored anomaly windows to \texttt{lakehouse.gold.\allowbreak fleet\_anomalies} to guarantee long-term historical auditability and compliance beyond operational retention limits. The Bronze ingestion job completes this analytical tier by appending every raw state message to \texttt{lakehouse.bronze.\allowbreak fleet\_vda5050\_state}, so any downstream layer can be reprocessed from the telemetry exactly as it arrived, independently of the retention of the source topic.
-      \item \textbf{Event streaming (Redpanda):} The Silver job publishes curated features to the \texttt{fleet-features} topic to feed downstream real-time consumers, whilst the Gold inference job emits scored windows and attribution vectors to \texttt{fleet-anomalies} for live operator visualisation in Grafana, and ingestion into QuestDB.
-    \end{itemize}
+The Bronze job follows a single-sink archival pattern, whereas the Silver and Inference jobs follow a \textbf{dual-sink pattern}, writing each micro-batch concurrently to Apache Iceberg (for long-term historical analytics and retraining) and back to Redpanda (for low-latency downstream scoring and QuestDB/Grafana ingestion).
 
-\subsection{Bronze Ingestion Job} \label{subsec:bronze-ingestion-job} 
-The Bronze ingestion job (\texttt{fleet\_vda5050\_state\_writer.py}) constitutes the entry point of the Medallion architecture. 
-Its responsibility is to persist the incoming telemetry stream without modification, creating an immutable historical record of the original VDA 5050 messages.
-Unlike subsequent processing stages, no feature extraction, filtering, aggregation or deduplication is applied during Bronze ingestion. 
-The objective of this layer is to preserve the raw telemetry exactly as it was received from the messaging infrastructure, ensuring full data lineage, reproducibility and auditability. 
-\paragraph{Ingestion and Storage Configuration} The job is implemented using PySpark Structured Streaming and continuously consumes records from the Kafka topic \texttt{fleet-vda5050-state}. 
-Incoming messages are processed in micro-batches and persisted into an Apache Iceberg table stored in the MinIO object store.
-Spark is configured to access MinIO through the S3A filesystem connector, using path-style access to the endpoint:\texttt{http://minio:9000}.
+\subsection{Bronze Ingestion Job} \label{subsec:bronze-ingestion-job}
+The Bronze job (\texttt{fleet\_vda5050\_state\_writer.py}) persists incoming raw VDA~5050 JSON payloads from \texttt{fleet-vda5050-state} into \texttt{lakehouse.bronze.\allowbreak fleet\_vda5050\_state} without filtering, flattening, or deduplication, preserving full lineage and auditability. Spark writes to MinIO (\texttt{http://minio:9000}) via the S3A connector using path-style access. Because downstream jobs read Redpanda directly rather than the Bronze table, its configurable trigger (\texttt{PROCESSING\_INTERVAL\_BRONZE}) defaults to five minutes.
 
-The target Iceberg table represents the Bronze layer of the data platform and stores the complete telemetry payload together with ingestion metadata required for historical analysis and full data lineage.
-\paragraph{Ingestion and Storage Configuration} 
-The job executes micro-batches at a configurable interval, defined by the environment variable \texttt{PROCESSING\_INTERVAL\_BRONZE}, five minutes by default. The other jobs read the Kafka topic rather than this table, so the archive does not need the cadence of the operational path.
 \subsection{Silver Feature Engineering Job}
 \label{subsec:silver-feature-engineering-job}
+The Silver job (\texttt{fleet\_features\_writer.py}, service \texttt{spark-fleet-features}) parses each raw VDA~5050 payload through \texttt{extract\_fleet\_features}, flattening position, velocity, battery, and \texttt{motor\_telemetry} entries from the \texttt{information} array into the tabular schema defined in \texttt{schema/fleet\_features.yml} (Table~\ref{tab:silver_schema}); records missing a serial number are dropped.
 
-The Silver job is \texttt{fleet\_features\_writer.py}, submitted by the service \texttt{spark-fleet-features}. It reads \texttt{fleet-vda5050-state}. On each micro-batch, \texttt{extract\_fleet\_features} parses the JSON payload, keeps the event time of the message, and flattens position, velocity, and battery into columns. Motor current, voltage, temperature, speed, torque, power, and back electromotive force are read from the \texttt{information} array, from the entry whose type is \texttt{motor\_telemetry}. A message without a serial number is dropped.
-
-The batch is appended to \texttt{lakehouse.silver.\allowbreak fleet\_features} and published to \texttt{fleet-features}. Both writes go through the shared sink helpers. The column \texttt{agv\_id} keeps the serial number from the VDA~5050 document, and \texttt{manufacturer} keeps the firm. The column \texttt{key} and the Kafka key are the same string, \texttt{manufacturer:\allowbreak serialNumber}, because a serial number alone would join two manufacturers in one partition and in a training window. Rows are sorted by \texttt{key} and by time before the Iceberg append. The table is created on startup if it is missing, partitioned by day, from the schema generated out of \texttt{schema/fleet\_features.yml}.
-
-The trigger interval is \texttt{PROCESSING\_INTERVAL\_SILVER}, one second by default, the same cadence as the inference job that scores this publication. Bronze commits on \texttt{PROCESSING\_INTERVAL\_BRONZE}, five minutes by default, because that table only archives the raw topic and the other jobs do not read it. The checkpoint is stored under the lakehouse checkpoint prefix, in \texttt{fleet\_features\_writer}.
+Before appending to Iceberg (partitioned by day) and publishing to \texttt{fleet-features}, each one-second micro-batch (\texttt{PROCESSING\_INTERVAL\_SILVER}) is sorted by the composite key \texttt{manufacturer:\allowbreak serialNumber} and event timestamp so rows remain ordered per vehicle and distinct manufacturers never collide.
 
 \subsection{Inference Job}
 \label{subsec:gold-inference-job}
 \textit{Architectural counterpart: Chapter~\ref{chap:system_architecture}, Section~\ref{subsec:arch_ml_inference}.}
 
-The final streaming stage of the Medallion pipeline is \texttt{anomaly\_detector.py}, submitted by the containerised service \texttt{spark-anomaly-detector}. It executes micro-batches on a one-second trigger (\texttt{PROCESSING\_INTERVAL\_INFERENCE}), subscribing directly to the \texttt{fleet-features} Kafka topic rather than reading the Silver Iceberg table.
-
-Operating under the dual-sink topology, the job appends each scored window to the Gold layer (\texttt{lakehouse.gold.\allowbreak fleet\_anomalies}) and simultaneously emits the detection event to the \texttt{fleet-anomalies} Kafka topic, keyed by \texttt{key} (\texttt{manufacturer:\allowbreak serialNumber}). The checkpoint directory is local to the container and cleared upon initialisation, ensuring that container restarts immediately resume tracking the live head of the stream. A comprehensive explanation of the sliding window buffer, PyTorch model scoring, reconstruction error thresholds, and MLflow artifact resolution is presented in Section~\ref{subsec:ml-inference-implementation}.
+The Gold inference job (\texttt{anomaly\_detector.py}, service \texttt{spark-anomaly-detector}) subscribes to \texttt{fleet-features} on a one-second trigger (\texttt{PROCESSING\_INTERVAL\_INFERENCE}), scores sliding windows with the promoted production autoencoder, appends results to \texttt{lakehouse.gold.\allowbreak fleet\_anomalies}, and publishes events to \texttt{fleet-anomalies}. Its checkpoint directory is local to the container and cleared on startup so restarts immediately track the live tail of the stream. Scoring details are covered in Section~\ref{subsec:ml-inference-implementation}.
 
 \subsection{Lakehouse Maintenance Job}
 \label{subsec:lakehouse-maintenance-job}
 \textit{Architectural counterpart: Chapter~\ref{chap:system_architecture}, Section~\ref{subsec:arch-lakehouse-maintenance}.}
 
-Continuous micro-batch ingestion into the Bronze table (every 5~minutes) and into the Silver and Gold tables (both every 1~second) writes small Parquet files and generates metadata commits. Over time, this causes the small files problem and metadata bloat. To counteract this without impacting the latency or memory footprint of the active streaming jobs, lakehouse maintenance is decoupled into a dedicated two-stage operational service:
-
+To prevent small-file accumulation and metadata bloat without adding latency to live micro-batches, maintenance is decoupled into a two-stage service controlled by \texttt{MAINTENANCE\_TARGET} (default \texttt{all}):
 \begin{enumerate}
-    \item \textbf{Smart Observer Daemon (\texttt{maintenance\_\allowbreak watcher.py}):} A lightweight background daemon executed directly under Python~3 without instantiating an Apache Spark session or JVM. At configurable polling intervals (\texttt{MAINTENANCE\_\allowbreak POLL\_\allowbreak INTERVAL}, default 600~seconds, matching ten minutes), the daemon calls the REST catalog (\texttt{GET /v1/\allowbreak namespaces/\allowbreak \{namespace\}/\allowbreak tables/\allowbreak \{table\}}). The response carries the current metadata document. The daemon counts its snapshots and measures the document size in kilobytes. Maintenance is dynamically triggered only when either of two operational thresholds is breached:
-    \begin{itemize}
-        \item Monitored table snapshots $\ge$ \texttt{MAINTENANCE\_SNAPSHOT\_THRESHOLD} (default: 600 snapshots).
-        \item Metadata descriptor size $\ge$ \texttt{MAINTENANCE\_SIZE\_THRESHOLD\_KB} (default: 500~KB).
-    \end{itemize}
-    This threshold-based observer approach avoids spinning up heavy Spark processes when tables are within optimal parameters, conserving cluster CPU and RAM.
-
-    \item \textbf{Isolated Compaction Execution (\texttt{maintenance.py}):} When a threshold is exceeded, the watcher launches \texttt{maintenance.py} as an isolated \texttt{spark-submit} subprocess. Subprocess isolation guarantees that the JVM is completely terminated and its memory reclaimed by the operating system upon completion. The Spark job connects to the same REST catalog and sequentially executes four table maintenance procedures via Spark SQL:
-    \begin{itemize}
-        \item \texttt{CALL lakehouse.system.expire\_snapshots}: Purges obsolete snapshot entries older than the invocation timestamp (\texttt{retain\_last = 2}), pruning historical commit metadata prior to data rewriting.
-        \item \texttt{CALL lakehouse.system.remove\_orphan\_files}: Deletes unreferenced files from object storage older than a 24-hour safety threshold.
-        \item \texttt{CALL lakehouse.system.rewrite\_manifests}: Reorganises and defragments manifest files to optimise metadata layout and accelerate partition pruning during query planning.
-        \item \texttt{CALL lakehouse.system.rewrite\_data\_files}: Rewrites and consolidates small micro-batch Parquet files into standardised 64~MiB target files (\texttt{target-file-size-bytes = 67108864}), applying configured sort orders and concluding with a second snapshot expiration pass to release the superseded small files.
-    \end{itemize}
+    \item \textbf{Smart Observer Daemon (\texttt{maintenance\_\allowbreak watcher.py}):} A lightweight Python~3 process (with no JVM) that polls the Iceberg REST catalogue every 600~seconds (\texttt{MAINTENANCE\_POLL\_INTERVAL}) and triggers compaction only when a table reaches $\ge 600$ snapshots (\texttt{MAINTENANCE\_SNAPSHOT\_THRESHOLD}) or a metadata file $\ge 500$\,KB (\texttt{MAINTENANCE\_SIZE\_THRESHOLD\_KB}).
+    \item \textbf{Isolated Compaction Subprocess (\texttt{maintenance.py}):} Launched via \texttt{spark-submit} so the JVM terminates and releases RAM after completion. It runs four Spark SQL procedures sequentially: \texttt{expire\_snapshots} (\texttt{retain\_last = 2}), \texttt{remove\_orphan\_files} (24-hour safety window), \texttt{rewrite\_manifests}, and \texttt{rewrite\_data\_files} (64~MiB target Parquet blocks preserving sort order, followed by a final snapshot expiration pass).
 \end{enumerate}
-
-The job accepts a configurable target via \texttt{MAINTENANCE\_TARGET} (\texttt{all}, \texttt{bronze}, \texttt{silver}, or \texttt{gold}), defaulting to maintaining the three tables.
 
 \section{Data Lakehouse Layer Implementation}
 \label{sec:data-lakehouse-implementation}
@@ -420,49 +457,44 @@ This section describes how the machine learning layer is built. The design reaso
 \subsection{The shared contract}
 \label{subsec:ml-common-implementation}
 
-The preprocessing rules live in the Python package \texttt{ml-common}. The training image and the inference image both mount that tree read-only and add it to \texttt{PYTHONPATH}, so the two processes import the same modules. The ordered detection channels come from the platform schema \texttt{schema/fleet\_features.yml}: the nine columns marked \texttt{ml: true} are:
-\begin{itemize}
-  \item linear velocity
-  \item yaw rate
-  \item battery voltage
-  \item battery current
-  \item battery temperature
-  \item motor current
-  \item motor temperature
-  \item motor power
-  \item vibration RMS
-\end{itemize}
-The package exposes that list together with record validation and the shared window cutters. Defaults for a training run remain a window of 60 samples with step 1 and a maximum gap of 5 seconds; those values, the registered model name \texttt{agv-gru-autoencoder}, and the warning and anomaly thresholds of a finished run are recorded in that run's \texttt{training\_metadata.json}, an MLflow run artifact, rather than in a second repository-level contract file. Topic names stay with the platform schema and the Compose configuration.
+To guarantee identical preprocessing between offline training and live inference, both container images mount the Python package \texttt{ml-common} read-only on \texttt{PYTHONPATH}. The package reads the nine ordered detection channels marked \texttt{ml: true} in \texttt{schema/fleet\_features.yml} (listed in Table~\ref{tab:silver_schema}) and exposes shared record validation and sliding-window routines built around a single geometric core (\texttt{slice\_windows}).
 
-Training calls \texttt{split\_rows\_by\_group} in the training package, then \texttt{build\_windows} from \texttt{ml-common}. Inference calls \texttt{validate\_and\_filter\_records} and \texttt{StreamingWindowBuffer}. The buffer keeps an independent tail of samples for each vehicle across micro-batches, and that vehicle is \texttt{manufacturer:\allowbreak serialNumber}. On the first fill it waits until that tail holds the window length of the loaded model (60 samples in the default run) and contains no gap above the model's limit; only then is a window emitted. After that, each new sample pushes the oldest one out, so the tail stays at that length and the next window is the same span shifted by one step. A window never mixes two vehicles, including two manufacturers that reuse a serial. The geometric core of both paths is \texttt{slice\_windows}: batch building and the streaming buffer cut through the same routine.
+Training invokes \texttt{split\_rows\_by\_group} followed by \texttt{build\_windows}, whereas inference uses \texttt{validate\_and\_filter\_records} and \texttt{StreamingWindowBuffer}. The buffer maintains an independent sample tail per vehicle (\texttt{manufacturer:\allowbreak serialNumber}), emitting a window only once it reaches the model's window length without exceeding the maximum gap limit and shifting by one step per subsequent sample.
+
+Table~\ref{tab:ml_pipeline_config} summarises the core defaults, logged MLflow artefacts, and runtime parameters shared across training and live scoring.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Key configuration defaults, MLflow artefacts, and runtime settings of the ML pipeline.}
+\label{tab:ml_pipeline_config}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{Stage} & \textbf{Parameter / Artefact} & \textbf{Value / Role} \\
+\midrule
+Windowing & Length / stride / max gap & 60 samples, stride 1, maximum gap 5\,s (per vehicle \texttt{key}) \\
+Training Split & Chronological split & Earliest 80\,\% training, latest 20\,\% validation per vehicle; \texttt{StandardScaler} fitted on training rows only \\
+Model Defaults & \texttt{GRUAutoencoder} & 2-layer GRU encoder/decoder (hidden 64, latent 32), MSE loss, Adam, \texttt{ReduceLROnPlateau}, early stopping, max 50 epochs \\
+MLflow Artefacts & \texttt{preprocessor/scaler.pkl}, \texttt{metadata/training\_metadata.json}, \texttt{weights/model.pt} & Logged to \texttt{http://mlflow:5000} (experiment \texttt{agv-anomaly-detection}); registered as \texttt{agv-gru-autoencoder} (plus \texttt{lstm}/\texttt{rnn} baselines) \\
+Live Scoring & Registry polling \& persistence & Resolves \texttt{production} alias at startup and polls every 60\,s; persistence rule of 5 windows (\texttt{SUSPICIOUS}) and 3 windows (\texttt{ANOMALY}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \subsection{Offline training and the MLflow record}
 \label{subsec:ml-training-implementation}
 
-Training is the \texttt{ml-train} service, built from \texttt{docker/ml-module}. It belongs to the Compose profile \texttt{ml}, so a normal stack start does not launch it. A run is started explicitly, after MinIO and the MLflow server are healthy, and the container joins \texttt{lakehouse-net} to read the warehouse and \texttt{ml-net} to reach the tracking server. Endpoints, the date range, and the training hyperparameters come from the root environment file. The service reads them through a typed configuration object rather than from constants in the source.
+Offline training runs on demand through the \texttt{ml-train} service (Docker Compose profile \texttt{ml}), attached to \texttt{lakehouse-net} and \texttt{ml-net}. Invoking \texttt{docker compose --profile ml run --rm ml-train} with \texttt{--start-date} and \texttt{--end-date} executes \texttt{training/train.py}: \texttt{IcebergDatasetReader} queries \texttt{lakehouse.silver.\allowbreak fleet\_features} via PyIceberg and the REST catalogue, splits each vehicle chronologically (80\,\%/20\,\%), fits the \texttt{StandardScaler} exclusively on training rows, and builds non-overlapping train/validation windows through \texttt{ml-common}.
 
-The entry point \texttt{training/train.py} executes one pipeline. \texttt{IcebergDatasetReader} loads \texttt{lakehouse.silver.\allowbreak fleet\_features} for the requested interval through PyIceberg and the same REST catalog the writers use, so the trainer resolves the current snapshot by asking the service instead of reading the warehouse layout. The scan returns a table ordered by vehicle and by time. Grouping uses the composite identifier column \texttt{key} (\texttt{manufacturer:\allowbreak serialNumber}), so later window cuts never cross boundaries between distinct vehicles.
-
-\texttt{split\_rows\_by\_group} assigns the earliest 80\,\% of each vehicle's rows to training and the later tail to validation, clamping the cut so that both sides can still form at least one window. \texttt{FeatureScaler} fits a \texttt{StandardScaler} on the training rows only and writes \texttt{artifacts/scaler.pkl}. \texttt{build\_windows} then cuts and scales each side through the shared \texttt{ml-common} core, so a validation window cannot contain a row that participated in the fit.
-
-The network is \texttt{GRUAutoencoder}. An encoder GRU reads the window, a linear layer compresses the last hidden state (default hidden size 64, latent size 32, two layers), that state is repeated across the window, and a decoder GRU with a linear output reconstructs the nine channels. \texttt{AutoencoderTrainer} minimises mean squared error with Adam. \texttt{ReduceLROnPlateau} lowers the learning rate when the validation loss stalls. If the validation loss does not improve for the patience interval, training stops and the weights of the best epoch are restored.
-
-The run then logs the scaler under \texttt{preprocessor/scaler.pkl}, the metadata under \texttt{metadata/training\_metadata.json}, and the checkpoint under \texttt{weights/model.pt}. The metadata records the mean and standard deviation of the reconstruction error on the validation windows, which later define the score thresholds. The same call registers the network with the PyTorch flavor of MLflow as a new version of the registered model of that cell, \texttt{agv-gru-autoencoder} for the GRU, including the input and output signature inferred from one validation window. The LSTM and RNN fits kept for the empirical comparison use the same experiment and register under \texttt{agv-lstm-autoencoder} and \texttt{agv-rnn-autoencoder}. The tracking server (\texttt{http://mlflow:5000}, experiment \texttt{agv-anomaly-detection}) stores its database and these files on the \texttt{mlflow-data} volume. The local \texttt{artifacts/} directory is only the working copy of that run.
-
-The names follow Table~\ref{tab:mlflow-names}. \texttt{training/record.py} builds the run name, and the dataset token is the \texttt{--dataset-id} argument, or \texttt{ML\_DATASET\_ID} when the argument is omitted. The keys written on the run are those of Appendix~\ref{app:training_run_record}. The trainer registers a new version and does not move the \texttt{production} alias: promoting a version is the ML engineer's decision, taken by hand in the registry once the run has been reviewed (Appendix~\ref{app:user_manual}).
-
-A run is launched from the repository root once the lakehouse and MLflow are up, for example \texttt{docker compose --profile ml run --rm ml-train} with \texttt{--start-date} and \texttt{--end-date} bounding the Silver snapshot. The same flags override the window, the batch size, and the epoch cap for that invocation. The environment defaults remain 60 samples, step 1, an 80\,\% chronological split, and at most 50 epochs.
+\texttt{AutoencoderTrainer} trains the selected recurrent autoencoder and restores the lowest-validation-loss weights upon early stopping. The run logs the scaler, validation-derived thresholds, and PyTorch model flavour under the naming standard of Table~\ref{tab:mlflow-names} (and keys of Appendix~\ref{app:training_run_record}). Promotion of the \texttt{production} alias remains an explicit manual step in the MLflow UI after reviewing the run.
 
 \subsection{Real-time scoring}
 \label{subsec:ml-inference-implementation}
 
-Scoring is the service \texttt{spark-anomaly-detector}. It submits \texttt{anomaly\_detector.py} with \texttt{spark-submit} in local mode, after the Silver streaming job has started and the MLflow server is healthy. It mounts the same \texttt{ml-common} tree and reads the same platform schema \texttt{schema/fleet\_features.yml}.
+Live scoring is executed by \texttt{spark-anomaly-detector} (\texttt{anomaly\_detector.py}), which subscribes to \texttt{fleet-features} on a one-second trigger starting from the latest offset. Within \texttt{foreachBatch}, valid records update the per-vehicle \texttt{StreamingWindowBuffer}; completed windows are standardised with the scaler downloaded from the active MLflow run and reconstructed in evaluation mode.
 
-The query subscribes to \texttt{fleet-features} with a one-second trigger and begins at the latest offset. Each micro-batch is processed in \texttt{foreachBatch}. Records that fail the contract are counted and dropped. The surviving records update the per-vehicle buffer. Completed windows are scaled with the \texttt{StandardScaler} downloaded from the MLflow run of the resolved model, then reconstructed by that model in evaluation mode. The score of a window is its mean squared error. It is labelled as in Table~\ref{tab:ml_score_thresholds}, using the two levels carried in the training metadata of that version. 
-
-The batch is appended to \texttt{lakehouse.gold.\allowbreak fleet\_anomalies} and written to the topic \texttt{fleet-anomalies}. The Kafka key and the field \texttt{key} are both \texttt{manufacturer:\allowbreak serialNumber}, and \texttt{agv\_id} is the serial. Each event carries the window bounds, the model name and version, the score, both thresholds, the class, and the share of the reconstruction error on every contracted channel. Listing~\ref{lst:fleet-anomalies-message} shows one such message. QuestDB ingests the topic through the Telegraf bridge and retains it for seven days. The Gold table is the longer record.
-
-The model is loaded at startup from the registry. The job resolves the version that carries the \texttt{production} alias and downloads the scaler logged in that same run; the neural network itself is loaded as the native PyTorch model flavour registered for that version. On a poll, by default once a minute, it repeats the lookup and reloads the model and the scaler together when the alias points at a new version. The streaming checkpoint is cleared on start, so a restart follows the live tail of \texttt{fleet-features} instead of replaying the backlog. The Silver table remains the place from which a missed interval can be scored again by a training-style read.
+Each window's mean squared error is classified against the run's warning and anomaly thresholds (Table~\ref{tab:ml_score_thresholds}) combined with the consecutive-window persistence rule (five consecutive elevated windows for \texttt{SUSPICIOUS} and three consecutive windows above the anomaly threshold for \texttt{ANOMALY}). Scored events—carrying window bounds, model version, score, thresholds, class, and per-channel residual shares (Listing~\ref{lst:fleet-anomalies-message})—are appended to \texttt{lakehouse.gold.\allowbreak fleet\_anomalies} and published to \texttt{fleet-anomalies} for QuestDB and \texttt{fault-review}. Every minute the job checks the MLflow \texttt{production} alias and reloads the model and scaler together whenever a new version is promoted.
 
 \section{Grafana Implementation}
 \label{sec:grafana_implementation}
@@ -502,28 +534,30 @@ Tabs do not call each other inside Node-RED. The scheduler emits a command, the 
 
 \subsection{The digital twin}
 \label{subsec:digital-twin-implementation}
-
-The service \texttt{digital-twin} serves the built browser application as static files, and it proxies the request for the application's service catalogue to the probe described below. A \texttt{config.js} written on start lets one image serve any broker or label set. The page then connects from the browser to Mosquitto over its WebSocket listener, so the twin container itself carries no telemetry.
-
-Two subscriptions feed the view. The first is the VDA~5050 traffic of the fleet: \texttt{state}, \texttt{visualization}, \texttt{connection}, and \texttt{order}. The position and heading of each vehicle, which \texttt{visualization} carries, are kept outside the React tree and sampled on each animation frame, so the vehicles move without a render on every message. Battery, order, loads, and errors update a store at the rate of \texttt{state}. Status, mission, and progress are derived from that store when the panel draws. A vehicle with no \texttt{state} for the configured interval, five seconds by default, is shown as having no data. The second subscription is the \texttt{factory/} bus. It draws the dispensers, the stacked parts, the assembly cell, and the finished-good grid from \texttt{stock}, \texttt{production}, and \texttt{config}. Setting \texttt{DT\_FACTORY\_TOPIC\_PREFIX} to an empty value leaves that bus unsubscribed and shows the fleet on its own. The page publishes nothing.
-
-The service catalogue of the application is a second view of this same page, which is the entry point described in Section~\ref{sec:arch_digital_twin}.
 \label{subsec:platform-portal-implementation}
-The built page offers that view beside the plant, at the same host port. The list is not assembled in the browser. A probe process, \texttt{platform-portal}, holds the registry and checks each service from inside the Docker networks, on \texttt{mqtt-net}, \texttt{redpanda-net}, \texttt{questdb-net}, \texttt{lakehouse-net}, and \texttt{ml-net}, because the browser cannot resolve those names. The twin asks that process for the result and draws it. Each entry carries a display name, the external address, and an internal check, which is an HTTP request against a health path except for Mosquitto, where it is a TCP connection to the broker. The registry is the fixed list of services the platform exposes, and each one is probed:
-\begin{itemize}
-    \item \textbf{Grafana Dashboards} --- the telemetry boards of Section~\ref{sec:grafana_implementation}.
-    \item \textbf{QuestDB SQL Console} --- queries over the operational store.
-    \item \textbf{Redpanda Console} --- topics, consumer groups and lag.
-    \item \textbf{MinIO Lakehouse Console} --- the lakehouse bucket.
-    \item \textbf{Iceberg REST Catalog} --- the namespace and table pointers.
-    \item \textbf{MLflow Tracking UI} --- the experiments and the model registry.
-    \item \textbf{Telegraf Telemetry Bridge} --- the process that carries the telemetry in and out.
-    \item \textbf{Mosquitto MQTT Broker} --- the VDA~5050 broker.
-    \item \textbf{Node-RED Factory Orchestrator} --- the factory automation of Section~\ref{subsec:factory-orchestrator-implementation}.
-    \item \textbf{3D Digital Twin} --- this same page.
-    \item \textbf{Fault Review} --- the episode service, whose page is the twin.
-\end{itemize}
-The view polls that API, shows whether the service answered and how long the probe took, and opens the external address in a new view. Adding a service is an entry in that list. The probe does not start, stop, or configure anything it reports.
+
+The \texttt{digital-twin} container serves the compiled React/Three.js application as static files and injects runtime broker settings via \texttt{config.js} at startup. The browser subscribes directly to Mosquitto over WebSockets without publishing commands, keeping vehicle poses outside the React state tree so 3D motion updates smoothly on every animation frame while battery, order, and load status refresh at the \texttt{state} cadence (flagging vehicles silent for more than five seconds as having no data).
+
+Alongside the 3D plant view, the same web application hosts the platform service catalogue (Section~\ref{sec:arch_digital_twin}). Because the browser cannot resolve internal Docker DNS names, \texttt{digital-twin} proxies catalogue requests to the \texttt{platform-portal} health-probe service attached to all five bridge networks. The probe runs HTTP health checks (and a TCP check for Mosquitto) and returns availability and response latency without starting or reconfiguring any service. Table~\ref{tab:twin_feeds_and_portal} summarises the MQTT feeds consumed by the 3D view and the eleven services monitored by the portal.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{MQTT subscriptions of the 3D digital twin and services probed by \texttt{platform-portal}.}
+\label{tab:twin_feeds_and_portal}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{View / Component} & \textbf{Source / Category} & \textbf{Topics or Monitored Services} \\
+\midrule
+3D Plant View & VDA~5050 Fleet Topics & \texttt{state}, \texttt{visualization}, \texttt{connection}, and \texttt{order} (pose animated per frame; status updated on \texttt{state}) \\
+ & Factory Bus (optional) & \texttt{factory/config}, \texttt{stock}, and \texttt{production} (draws dispensers, buffers, and assembly cell; disabled if \texttt{DT\_FACTORY\_TOPIC\_PREFIX} is empty) \\
+\addlinespace
+Service Catalogue & Core Infrastructure & Mosquitto MQTT Broker (TCP), Telegraf Telemetry Bridge, Redpanda Console, MinIO Lakehouse Console, Iceberg REST Catalogue \\
+(\texttt{platform-portal}) & Analytics \& UI & QuestDB SQL Console, Grafana Dashboards, MLflow Tracking UI, Node-RED Factory Orchestrator, 3D Digital Twin, Fault Review \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \section{Fault Review Implementation}
 \label{sec:fault_review_implementation}
@@ -531,4 +565,26 @@ The view polls that API, shows whether the service answered and how long the pro
 
 The service \texttt{fault-review} is a FastAPI application with one SQLite database and no external store of its own. It consumes \texttt{fleet-anomalies} on \texttt{redpanda-net} and folds every window into an episode of its vehicle: the aggregates a card is drawn from, and one copy of each window it consumed, which is where the analysis window of a later review is measured. A confirmation measures that copy, writes the resulting vector once together with how it was measured, and refits \texttt{agv-relevance-mapper} and \texttt{agv-fault-mapper} in the experiment \texttt{agv-fault-mapping}, reached on \texttt{ml-net}. The detector is not refitted and its experiment is not written to.
 
-The review itself is a view of the digital twin, which reaches this service over HTTP: it asks for the pending episodes and for the readings of one of them, and posts back the label the operator chose. The same view reads \texttt{/api/learning/report}, which reports what each mapper has learned and the share of readings it answered at all. An incident is opened from an episode rather than from a detection, and it carries the episodes that belong to it, the maintenance recorded against it, and the example the fault mapper learns from.
+The review itself is a view of the digital twin, which reaches this service over HTTP: it asks for the pending episodes and for the readings of one of them, and posts back the label the operator chose. The same view reads \texttt{/api/learning/report}, which reports what each mapper has learned and the share of readings it answered at all. An incident is opened from an episode rather than from a detection, and it carries the episodes that belong to it, the maintenance recorded against it, and the example the fault mapper learns from. Table~\ref{tab:fault_review_api} summarises the main REST endpoints and SQLite persistence responsibilities of the service.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Main HTTP endpoints and SQLite persistence scope of the \texttt{fault-review} service.}
+\label{tab:fault_review_api}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l l X@{}}
+\toprule
+\textbf{Interface / Store} & \textbf{Endpoint / Entity} & \textbf{Responsibility} \\
+\midrule
+HTTP API & \texttt{GET /api/episodes} & Lists open, pending, and confirmed anomaly episodes for the digital twin \\
+ & \texttt{GET /api/episodes/\{id\}/readings} & Returns buffered window percentiles and error shares for operator inspection \\
+ & \texttt{POST /api/episodes/\{id\}/confirm} & Persists operator feedback (false positive or fault label), freezes vectors, and triggers mapper refit \\
+ & \texttt{POST /api/incidents} & Opens and updates maintenance incidents linked to confirmed relevant episodes \\
+ & \texttt{GET /api/learning/report} & Reports relevance and fault mapper coverage, precision, and leave-one-out metrics \\
+\addlinespace
+SQLite Store & Episodes \& Window Buffer & Stores episode aggregates and the bounded rolling copy of consumed \texttt{fleet-anomalies} windows \\
+ & Reviews, Vectors \& Incidents & Persists frozen normalised feature vectors, provenance metadata, and incident lifecycle transitions \\
+\bottomrule
+\end{tabularx}
+\end{table}

@@ -45,7 +45,7 @@ Functional requirements describe what the platform must do with industrial telem
 
 \reqtable{data ingestion}{FR-01}{Telemetry Ingestion}{The system shall be capable of receiving continuous streams of telemetry data from industrial devices.}
 
-\reqtable{interoperability}{FR-02}{Multi-Robot Support}{The system shall be capable of processing telemetry data originating from autonomous mobile robots (AMRs), automated guided vehicles (AGVs), and collaborative robots (cobots).}
+\reqtable{interoperability}{FR-02}{Multi-Robot Support}{The system shall be capable of processing telemetry data originating from autonomous mobile robots (AMRs) and automated guided vehicles (AGVs).}
 
 \reqtable{testability}{FR-03}{Data Simulation}{The system shall provide a mechanism for generating simulated telemetry data for the development, testing, and validation of this project. A deployment against a real fleet receives the vehicles' own state and includes no simulation step.}
 
@@ -80,13 +80,13 @@ Non-functional requirements constrain how the functional behaviour is built and 
 
 \reqtable{reliability}{NFR-04}{Data Persistence}{The system shall ensure the reliable persistence of processed telemetry data.}
 
-\reqtable{extensibility}{NFR-06}{Extensibility}{The system shall allow the incorporation of new robot types, telemetry sources, and processing modules with minimal changes to the existing architecture.}
+\reqtable{extensibility}{NFR-05}{Extensibility}{The system shall allow the incorporation of new robot types, telemetry sources, and processing modules with minimal changes to the existing architecture.}
 
-\reqtable{testability}{NFR-07}{Model Evaluation Capability}{The system shall support the evaluation of anomaly detection models using Detection Rate, False Positive Rate, and Detection Lead Time.}
+\reqtable{testability}{NFR-06}{Model Evaluation Capability}{The system shall support the evaluation of anomaly detection models using Detection Rate, False Positive Rate, and Detection Lead Time.}
 
-\reqtable{maintainability}{NFR-08}{Maintainability}{The system shall allow individual components to be updated, replaced, or extended with minimal impact on the rest of the system.}
+\reqtable{maintainability}{NFR-07}{Maintainability}{The system shall allow individual components to be updated, replaced, or extended with minimal impact on the rest of the system.}
 
-\reqtable{maintainability and extensibility}{NFR-09}{Maintainable Software Design}{The system shall be implemented following established software engineering principles, including SOLID, DRY, KISS, and Separation of Concerns. The overall architecture shall follow an Event-Driven Architecture, so that components stay modular, maintainable, extensible, and loosely coupled.}
+\reqtable{maintainability and extensibility}{NFR-08}{Maintainable Software Design}{The system shall be implemented following established software engineering principles, including SOLID, DRY, KISS, and Separation of Concerns. The overall architecture shall follow an Event-Driven Architecture, so that components stay modular, maintainable, extensible, and loosely coupled.}
 
 \section{Use Cases}
 \label{sec:use_cases}
@@ -137,6 +137,30 @@ Three paths follow from that. On the live path the fleet schemas are adapted, it
   \label{fig:use-cases}
 \end{figure}
 
+\begin{table}[htbp]
+\centering
+\caption{Summary index of platform use cases grouped by operational path.}
+\label{tab:uc_overview}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l l l l X@{}}
+\toprule
+\textbf{ID} & \textbf{Name} & \textbf{Path} & \textbf{Actor} & \textbf{Mapped Requirements} \\
+\midrule
+\texttt{UC-01} & Adapt Fleet Schemas & Live & ML Engineer & \texttt{FR-02}, \texttt{FR-12}, \texttt{NFR-05} \\
+\texttt{UC-02} & Ingest Telemetry & Live & Fleet & \texttt{FR-01} \\
+\texttt{UC-03} & Detect Anomalies & Live & System & \texttt{FR-06} \\
+\texttt{UC-04} & Classify Anomaly & Live & Operator & \texttt{FR-07} \\
+\texttt{UC-05} & Visualise Operations & Live & Operator & \texttt{FR-11} \\
+\texttt{UC-06} & Inspect Historical Data & Historical & Operator & \texttt{FR-10} \\
+\texttt{UC-07} & Train Anomaly Detection Model & Offline & ML Engineer & \texttt{FR-08} \\
+\texttt{UC-08} & Promote Model to Production & Offline & ML Engineer & \texttt{NFR-07} \\
+\texttt{UC-09} & Process Telemetry & Live & System & \texttt{FR-04}, \texttt{FR-05} \\
+\texttt{UC-10} & Store in Iceberg & Live & System & \texttt{FR-09} \\
+\texttt{UC-11} & Publish to Event Bus & Live & System & \texttt{FR-04} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \vspace{0.4em}
 \noindent\textbf{UC-01 \textemdash\ Adapt Fleet Schemas}\par\vspace{0.2em}
 \noindent
@@ -144,7 +168,7 @@ Three paths follow from that. On the live path the fleet schemas are adapted, it
     \toprule
     Use case ID & \texttt{UC-01} \\
     Name & Adapt Fleet Schemas \\
-    Requirements & \texttt{FR-02}, \texttt{FR-12}, \texttt{NFR-06} \\
+    Requirements & \texttt{FR-02}, \texttt{FR-12}, \texttt{NFR-05} \\
     Actor & ML Engineer \\
     Description & Adapt the system's data schemas to the features required by a new fleet. The fleet can be connected only when it exchanges state in the VDA 5050 format. \\
     Trigger & The ML Engineer starts the schema adaptation for a new fleet. \\
@@ -197,6 +221,216 @@ Three paths follow from that. On the live path the fleet schemas are adapted, it
     \end{ucalt} \\
     Postconditions & The telemetry messages have been successfully received and are available for downstream processing. \\
     Included use cases & None \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-03 \textemdash\ Detect Anomalies}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-03} \\
+    Name & Detect Anomalies \\
+    Requirements & \texttt{FR-06} \\
+    Actor & None (automated system process) \\
+    Description & Continuously analyse robot telemetry using a trained machine learning model to identify anomalous behaviour based on reconstruction error. \\
+    Trigger & New telemetry data becomes available for anomaly detection. \\
+    Preconditions & \begin{ucnum}
+        \item A trained anomaly detection model has been registered in MLflow.
+        \item The model is available for inference.
+        \item Telemetry data is available in the required feature format.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The system receives telemetry data for evaluation.
+        \item The system processes the data using the trained ML model.
+        \item The model calculates the reconstruction error (MSE).
+        \item The system compares the reconstruction error against the anomaly threshold.
+        \item If the MSE exceeds the threshold, the system labels the observation as anomalous.
+        \item The system makes the detection result available for subsequent processing.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] The reconstruction error does not exceed the threshold. The observation is considered non-anomalous.
+        \item[A2:] The ML model is unavailable or inference fails. The system cannot evaluate the observation.
+    \end{ucalt} \\
+    Postconditions & The evaluated telemetry observation has been assigned an anomaly detection result. \\
+    Included use cases & None \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-04 \textemdash\ Classify Anomaly}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-04} \\
+    Name & Classify Anomaly \\
+    Requirements & \texttt{FR-07} \\
+    Actor & Operator \\
+    Description & Allow the operator to review detected anomalies, confirm or modify their classifications, and identify false positives. Two questions are answered here that the detector does not answer: whether the reading is a real fault, and which fault it is. The answer is what the two mappers learn from, through a human-in-the-loop approach; it does not retrain the detection model. \\
+    Trigger & The operator selects a detected anomaly for review. \\
+    Preconditions & \begin{ucnum}
+        \item An anomaly has been detected by UC-03: Detect Anomalies.
+        \item The anomaly is available for review in the system.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The operator selects a detected anomaly.
+        \item The system displays the anomaly information and its current classification, if available.
+        \item The operator reviews the anomaly and its associated telemetry data.
+        \item The operator confirms the suggested classification or assigns a new label.
+        \item The system stores the operator's feedback.
+        \item The system refits the relevance and fault mappers on the examples it now holds. The detection model is not refitted.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Unknown anomaly. The system displays the anomaly as unknown, and the operator assigns a new label.
+        \item[A2:] Incorrect classification. The operator rejects the suggested classification and assigns a different label.
+        \item[A3:] False positive. The operator identifies the detection as a false positive. The system records this feedback and refits the relevance mapper, which is the one that learns that a reading of this kind is not a fault.
+        \item[A4:] No trained classifier available. The system displays the anomaly as unknown, allowing the operator to provide the first labelled examples.
+        \item[A5:] No label assigned. The operator leaves the anomaly without providing feedback. No refit is initiated.
+    \end{ucalt} \\
+    Postconditions & The operator's classification decision is stored. If a label has been confirmed or assigned, it becomes an example for the mapper of that question to learn from. \\
+    Included use cases & None \\
+    Dependencies & UC-03: Detect Anomalies. Classification starts only after an anomaly has been detected. \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-05 \textemdash\ Visualise Operations}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-05} \\
+    Name & Visualise Operations \\
+    Requirements & \texttt{FR-11} \\
+    Actor & Operator \\
+    Description & Allow the operator to monitor fleet operations by visualising extracted telemetry features and detected anomalies from the last seven days. \\
+    Trigger & The operator opens the observability application. \\
+    Preconditions & \begin{ucnum}
+        \item The observability application is operational.
+        \item UC-09: Process Telemetry has processed the telemetry and made the result available for visualisation.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The operator opens the observability application.
+        \item The system retrieves operational data from the last seven days.
+        \item The system displays the available fleet information.
+        \item The operator selects the information to visualise.
+        \item The system displays the corresponding data.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Operational Data. The operator selects the operational data view. The system displays the features extracted from the robots. This view requires UC-09: Process Telemetry.
+        \item[A2:] Detected Anomalies. The operator selects the anomaly view. The system displays anomalies detected during the last seven days. This view requires UC-09: Process Telemetry.
+        \item[A3:] No Data Available. No data is available for the selected period. The system displays an empty state.
+    \end{ucalt} \\
+    Postconditions & The requested operational data or detected anomalies have been displayed to the operator. \\
+    Included use cases & None \\
+    Dependencies & UC-09: Process Telemetry. \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-06 \textemdash\ Inspect Historical Data}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-06} \\
+    Name & Inspect Historical Data \\
+    Requirements & \texttt{FR-10} \\
+    Actor & Operator \\
+    Description & Allow the operator to inspect historical robot telemetry, extracted features, and detected anomalies stored in the Data Lakehouse for long-term analysis. \\
+    Trigger & The operator accesses the historical data inspection functionality. \\
+    Preconditions & \begin{ucnum}
+        \item The Data Lakehouse is operational and accessible.
+        \item UC-10: Store in Iceberg has stored the raw telemetry, the derived features, or the inference result that the operator asks to inspect.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The operator accesses the historical data inspection functionality.
+        \item The operator selects the type of data to inspect.
+        \item The operator specifies the desired historical period.
+        \item The system retrieves the corresponding data from the Data Lakehouse.
+        \item The system displays the requested historical information.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Raw Telemetry. The operator selects raw telemetry data received from the robots.
+        \item[A2:] Extracted Features. The operator selects the processed features extracted from robot telemetry.
+        \item[A3:] Detected Anomalies. The operator selects historical anomaly detection records.
+        \item[A4:] No Data Available. No historical records match the selected criteria. The system displays an empty result.
+        \item[A5:] Data Retrieval Failure. The Data Lakehouse is unavailable or the query fails. The system reports the error.
+    \end{ucalt} \\
+    Postconditions & The requested historical data has been retrieved and displayed to the operator. \\
+    Included use cases & None \\
+    Dependencies & UC-10: Store in Iceberg. \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-07 \textemdash\ Train Anomaly Detection Model}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-07} \\
+    Name & Train Anomaly Detection Model \\
+    Requirements & \texttt{FR-08} \\
+    Actor & ML Engineer \\
+    Description & Allow the ML Engineer to train an anomaly detection model using selected telemetry data and track the training results and performance metrics through the MLOps platform. \\
+    Trigger & The ML Engineer initiates the model training process. \\
+    Preconditions & \begin{ucnum}
+        \item UC-10: Store in Iceberg has stored the derived features used for training.
+        \item The training environment and MLOps platform are operational.
+        \item A supported model architecture is available for selection.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The ML Engineer selects the dataset for training.
+        \item The ML Engineer selects the anomaly detection model architecture.
+        \item The ML Engineer initiates training through a command.
+        \item The system executes the training process using the selected configuration.
+        \item The system records the training results and performance metrics in the MLOps platform.
+        \item The ML Engineer accesses the recorded results and metrics.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Invalid Training Data. The selected dataset is missing, incomplete, or incompatible with the model requirements. The training process cannot proceed.
+        \item[A2:] Training Failure. An error occurs during training. The process terminates and the failure is reported.
+        \item[A3:] MLOps Logging Failure. The training completes, but the results or metrics cannot be recorded in the MLOps platform.
+    \end{ucalt} \\
+    Postconditions & The trained model and its associated training results and metrics are available through the MLOps platform, provided the training and logging processes complete successfully. \\
+    Included use cases & None \\
+    Dependencies & UC-10: Store in Iceberg. \\
+    Extended use cases & None \\
+    \bottomrule
+\end{longtable}
+\par\vspace{0.9em}
+
+\noindent\textbf{UC-08 \textemdash\ Promote Model to Production}\par\vspace{0.2em}
+\noindent
+\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
+    \toprule
+    Use case ID & \texttt{UC-08} \\
+    Name & Promote Model to Production \\
+    Requirements & \texttt{NFR-07} \\
+    Actor & ML Engineer \\
+    Description & Allow the ML Engineer to promote a registered anomaly detection model to production by assigning the production label in MLflow, making it available for inference. \\
+    Trigger & The ML Engineer decides to promote a model version and changes its production designation in MLflow. \\
+    Preconditions & \begin{ucnum}
+        \item A trained model version is available in the MLflow Model Registry.
+    \end{ucnum} \\
+    Main flow & \begin{ucnum}
+        \item The ML Engineer accesses the MLflow Model Registry.
+        \item The ML Engineer selects the model version to promote.
+        \item The ML Engineer assigns the production designation to the selected version.
+        \item MLflow updates the model's production reference.
+        \item The inference system retrieves the designated model when loading its production model.
+    \end{ucnum} \\
+    Alternative flows & \begin{ucalt}
+        \item[A1:] Model Already in Production. The selected model is already designated as the production version. No changes are required.
+        \item[A2:] Promotion Failure. The production designation cannot be updated. The system reports the error.
+        \item[A3:] Previous Production Model. Another model version is currently designated for production. The production reference is updated to point to the newly selected version.
+    \end{ucalt} \\
+    Postconditions & The selected model version is designated as production in MLflow and is available for subsequent inference model loading. \\
+    Included use cases & None \\
+    Dependencies & UC-07: Train Anomaly Detection Model (a trained and registered model must exist). \\
     Extended use cases & None \\
     \bottomrule
 \end{longtable}
@@ -298,216 +532,6 @@ Three paths follow from that. On the live path the fleet schemas are adapted, it
 \end{longtable}
 \par\vspace{0.9em}
 
-\noindent\textbf{UC-03 \textemdash\ Detect Anomalies}\par\vspace{0.2em}
-\noindent
-\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
-    \toprule
-    Use case ID & \texttt{UC-03} \\
-    Name & Detect Anomalies \\
-    Requirements & \texttt{FR-06} \\
-    Actor & None (automated system process) \\
-    Description & Continuously analyse robot telemetry using a trained machine learning model to identify anomalous behaviour based on reconstruction error. \\
-    Trigger & New telemetry data becomes available for anomaly detection. \\
-    Preconditions & \begin{ucnum}
-        \item A trained anomaly detection model has been registered in MLflow.
-        \item The model is available for inference.
-        \item Telemetry data is available in the required feature format.
-    \end{ucnum} \\
-    Main flow & \begin{ucnum}
-        \item The system receives telemetry data for evaluation.
-        \item The system processes the data using the trained ML model.
-        \item The model calculates the reconstruction error (MSE).
-        \item The system compares the reconstruction error against the anomaly threshold.
-        \item If the MSE exceeds the threshold, the system labels the observation as anomalous.
-        \item The system makes the detection result available for subsequent processing.
-    \end{ucnum} \\
-    Alternative flows & \begin{ucalt}
-        \item[A1:] The reconstruction error does not exceed the threshold. The observation is considered non-anomalous.
-        \item[A2:] The ML model is unavailable or inference fails. The system cannot evaluate the observation.
-    \end{ucalt} \\
-    Postconditions & The evaluated telemetry observation has been assigned an anomaly detection result. \\
-    Included use cases & None \\
-    Extended use cases & None \\
-    \bottomrule
-\end{longtable}
-\par\vspace{0.9em}
-
-\noindent\textbf{UC-05 \textemdash\ Visualise Operations}\par\vspace{0.2em}
-\noindent
-\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
-    \toprule
-    Use case ID & \texttt{UC-05} \\
-    Name & Visualise Operations \\
-    Requirements & \texttt{FR-11} \\
-    Actor & Operator \\
-    Description & Allow the operator to monitor fleet operations by visualising extracted telemetry features and detected anomalies from the last seven days. \\
-    Trigger & The operator opens the observability application. \\
-    Preconditions & \begin{ucnum}
-        \item The observability application is operational.
-        \item UC-09: Process Telemetry has processed the telemetry and made the result available for visualisation.
-    \end{ucnum} \\
-    Main flow & \begin{ucnum}
-        \item The operator opens the observability application.
-        \item The system retrieves operational data from the last seven days.
-        \item The system displays the available fleet information.
-        \item The operator selects the information to visualise.
-        \item The system displays the corresponding data.
-    \end{ucnum} \\
-    Alternative flows & \begin{ucalt}
-        \item[A1:] Operational Data. The operator selects the operational data view. The system displays the features extracted from the robots. This view requires UC-09: Process Telemetry.
-        \item[A2:] Detected Anomalies. The operator selects the anomaly view. The system displays anomalies detected during the last seven days. This view requires UC-09: Process Telemetry.
-        \item[A3:] No Data Available. No data is available for the selected period. The system displays an empty state.
-    \end{ucalt} \\
-    Postconditions & The requested operational data or detected anomalies have been displayed to the operator. \\
-    Included use cases & None \\
-    Dependencies & UC-09: Process Telemetry. \\
-    Extended use cases & None \\
-    \bottomrule
-\end{longtable}
-\par\vspace{0.9em}
-
-\noindent\textbf{UC-04 \textemdash\ Classify Anomaly}\par\vspace{0.2em}
-\noindent
-\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
-    \toprule
-    Use case ID & \texttt{UC-04} \\
-    Name & Classify Anomaly \\
-    Requirements & \texttt{FR-07} \\
-    Actor & Operator \\
-    Description & Allow the operator to review detected anomalies, confirm or modify their classifications, and identify false positives. Two questions are answered here that the detector does not answer: whether the reading is a real fault, and which fault it is. The answer is what the two mappers learn from, through a human-in-the-loop approach; it does not retrain the detection model. \\
-    Trigger & The operator selects a detected anomaly for review. \\
-    Preconditions & \begin{ucnum}
-        \item An anomaly has been detected by UC-03: Detect Anomalies.
-        \item The anomaly is available for review in the system.
-    \end{ucnum} \\
-    Main flow & \begin{ucnum}
-        \item The operator selects a detected anomaly.
-        \item The system displays the anomaly information and its current classification, if available.
-        \item The operator reviews the anomaly and its associated telemetry data.
-        \item The operator confirms the suggested classification or assigns a new label.
-        \item The system stores the operator's feedback.
-        \item The system refits the relevance and fault mappers on the examples it now holds. The detection model is not refitted.
-    \end{ucnum} \\
-    Alternative flows & \begin{ucalt}
-        \item[A1:] Unknown anomaly. The system displays the anomaly as unknown, and the operator assigns a new label.
-        \item[A2:] Incorrect classification. The operator rejects the suggested classification and assigns a different label.
-        \item[A3:] False positive. The operator identifies the detection as a false positive. The system records this feedback and refits the relevance mapper, which is the one that learns that a reading of this kind is not a fault.
-        \item[A4:] No trained classifier available. The system displays the anomaly as unknown, allowing the operator to provide the first labelled examples.
-        \item[A5:] No label assigned. The operator leaves the anomaly without providing feedback. No refit is initiated.
-    \end{ucalt} \\
-    Postconditions & The operator's classification decision is stored. If a label has been confirmed or assigned, it becomes an example for the mapper of that question to learn from. \\
-    Included use cases & None \\
-    Dependencies & UC-03: Detect Anomalies. Classification starts only after an anomaly has been detected. \\
-    Extended use cases & None \\
-    \bottomrule
-\end{longtable}
-\par\vspace{0.9em}
-
-\noindent\textbf{UC-06 \textemdash\ Inspect Historical Data}\par\vspace{0.2em}
-\noindent
-\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
-    \toprule
-    Use case ID & \texttt{UC-06} \\
-    Name & Inspect Historical Data \\
-    Requirements & \texttt{FR-10} \\
-    Actor & Operator \\
-    Description & Allow the operator to inspect historical robot telemetry, extracted features, and detected anomalies stored in the Data Lakehouse for long-term analysis. \\
-    Trigger & The operator accesses the historical data inspection functionality. \\
-    Preconditions & \begin{ucnum}
-        \item The Data Lakehouse is operational and accessible.
-        \item UC-10: Store in Iceberg has stored the raw telemetry, the derived features, or the inference result that the operator asks to inspect.
-    \end{ucnum} \\
-    Main flow & \begin{ucnum}
-        \item The operator accesses the historical data inspection functionality.
-        \item The operator selects the type of data to inspect.
-        \item The operator specifies the desired historical period.
-        \item The system retrieves the corresponding data from the Data Lakehouse.
-        \item The system displays the requested historical information.
-    \end{ucnum} \\
-    Alternative flows & \begin{ucalt}
-        \item[A1:] Raw Telemetry. The operator selects raw telemetry data received from the robots.
-        \item[A2:] Extracted Features. The operator selects the processed features extracted from robot telemetry.
-        \item[A3:] Detected Anomalies. The operator selects historical anomaly detection records.
-        \item[A4:] No Data Available. No historical records match the selected criteria. The system displays an empty result.
-        \item[A5:] Data Retrieval Failure. The Data Lakehouse is unavailable or the query fails. The system reports the error.
-    \end{ucalt} \\
-    Postconditions & The requested historical data has been retrieved and displayed to the operator. \\
-    Included use cases & None \\
-    Dependencies & UC-10: Store in Iceberg. \\
-    Extended use cases & None \\
-    \bottomrule
-\end{longtable}
-\par\vspace{0.9em}
-
-\noindent\textbf{UC-07 \textemdash\ Train Anomaly Detection Model}\par\vspace{0.2em}
-\noindent
-\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
-    \toprule
-    Use case ID & \texttt{UC-07} \\
-    Name & Train Anomaly Detection Model \\
-    Requirements & \texttt{FR-08} \\
-    Actor & ML Engineer \\
-    Description & Allow the ML Engineer to train an anomaly detection model using selected telemetry data and track the training results and performance metrics through the MLOps platform. \\
-    Trigger & The ML Engineer initiates the model training process. \\
-    Preconditions & \begin{ucnum}
-        \item UC-10: Store in Iceberg has stored the derived features used for training.
-        \item The training environment and MLOps platform are operational.
-        \item A supported model architecture is available for selection.
-    \end{ucnum} \\
-    Main flow & \begin{ucnum}
-        \item The ML Engineer selects the dataset for training.
-        \item The ML Engineer selects the anomaly detection model architecture.
-        \item The ML Engineer initiates training through a command.
-        \item The system executes the training process using the selected configuration.
-        \item The system records the training results and performance metrics in the MLOps platform.
-        \item The ML Engineer accesses the recorded results and metrics.
-    \end{ucnum} \\
-    Alternative flows & \begin{ucalt}
-        \item[A1:] Invalid Training Data. The selected dataset is missing, incomplete, or incompatible with the model requirements. The training process cannot proceed.
-        \item[A2:] Training Failure. An error occurs during training. The process terminates and the failure is reported.
-        \item[A3:] MLOps Logging Failure. The training completes, but the results or metrics cannot be recorded in the MLOps platform.
-    \end{ucalt} \\
-    Postconditions & The trained model and its associated training results and metrics are available through the MLOps platform, provided the training and logging processes complete successfully. \\
-    Included use cases & None \\
-    Dependencies & UC-10: Store in Iceberg. \\
-    Extended use cases & None \\
-    \bottomrule
-\end{longtable}
-\par\vspace{0.9em}
-
-\noindent\textbf{UC-08 \textemdash\ Promote Model to Production}\par\vspace{0.2em}
-\noindent
-\begin{longtable}{@{}>{\bfseries\raggedright\arraybackslash}p{3.2cm} p{\dimexpr\linewidth-3.2cm-2\tabcolsep}@{}}
-    \toprule
-    Use case ID & \texttt{UC-08} \\
-    Name & Promote Model to Production \\
-    Requirements & \texttt{NFR-08} \\
-    Actor & ML Engineer \\
-    Description & Allow the ML Engineer to promote a registered anomaly detection model to production by assigning the production label in MLflow, making it available for inference. \\
-    Trigger & The ML Engineer decides to promote a model version and changes its production designation in MLflow. \\
-    Preconditions & \begin{ucnum}
-        \item A trained model version is available in the MLflow Model Registry.
-    \end{ucnum} \\
-    Main flow & \begin{ucnum}
-        \item The ML Engineer accesses the MLflow Model Registry.
-        \item The ML Engineer selects the model version to promote.
-        \item The ML Engineer assigns the production designation to the selected version.
-        \item MLflow updates the model's production reference.
-        \item The inference system retrieves the designated model when loading its production model.
-    \end{ucnum} \\
-    Alternative flows & \begin{ucalt}
-        \item[A1:] Model Already in Production. The selected model is already designated as the production version. No changes are required.
-        \item[A2:] Promotion Failure. The production designation cannot be updated. The system reports the error.
-        \item[A3:] Previous Production Model. Another model version is currently designated for production. The production reference is updated to point to the newly selected version.
-    \end{ucalt} \\
-    Postconditions & The selected model version is designated as production in MLflow and is available for subsequent inference model loading. \\
-    Included use cases & None \\
-    Dependencies & UC-07: Train Anomaly Detection Model (a trained and registered model must exist). \\
-    Extended use cases & None \\
-    \bottomrule
-\end{longtable}
-\par\vspace{0.9em}
-
 \section{Sequence Diagrams}
 \label{sec:sequence_diagrams}
 
@@ -592,7 +616,7 @@ UC-02, UC-09, UC-10, UC-11, UC-03 and UC-05 are one live path. The fleet publish
 \subsection{Classify anomaly}
 \label{subsec:sd-classify}
 
-UC-04 is where a detection becomes a decision. Two questions are answered here, and neither of them belongs to the detector: whether the reading is a fault the plant has to attend to or a false positive, and, if it is a fault, what it is called. UC-04 starts only after UC-03 has published a detection. Fault review consumes \texttt{fleet-anomalies} and keeps a copy of every window it consumes, so the seconds a review is measured over are read from that copy and not from the store the boards query. The digital twin is a page of that service: it asks for the pending episodes and for the readings of one of them, and it sends back only the label the operator chose. When a label arrives, fault review measures the analysis window, which is the scored window whose own span is centred on the worst window of the episode, writes each plant channel as a deviation from the normal the scoring model was taught as normal, an artefact it reads once per model version from MLflow, and freezes the resulting vector with its provenance before the relevance and fault mappers are fitted again. A window the copy no longer holds, or a vehicle that capture does not know, is answered without being measured: the review is kept, because the operator did answer, and the teaching example is written with no vector beside it, and an example with no vector is never fitted. The same happens to an answer given while the episode is still open, for a reason of a different kind: the interval that vector measures is the fixed window centred on the worst window of the episode, so its last seconds have not happened yet. That one is measured when the episode closes, without the operator being asked again, and it is why the incident answers with the seconds still to come rather than with a dead end. What that does refuse is the incident, which measures those same seconds again and answers with the reason rather than teaching a mapper from zeros. If the operator leaves the episode without feedback, the fit is not started. What each answer does afterwards, the states it opens and what each of them keeps, is Chapter~\ref{chap:system_architecture}, Figure~\ref{fig:fault-review-lifecycle}.
+UC-04 starts once UC-03 has published an anomalous window to \texttt{fleet-anomalies}. The fault-review service consumes and buffers these windows locally, grouping consecutive elevated readings of the same vehicle into an episode without querying QuestDB. Through the digital twin interface, the operator inspects the episode readings and either marks the episode as a false positive or confirms a fault label. Upon confirmation, the service extracts the peak-centred analysis window, normalises its channel percentiles against the baseline reference artefact retrieved from MLflow for the active model version, persists the frozen feature vector, and refits both the relevance and fault mappers. The detailed lifecycle states and edge cases (such as early confirmations while an episode is still open) are specified in Chapter~\ref{chap:system_architecture}, Section~\ref{sec:arch_fault_review}.
 
 \begin{figure}[H]
   \centering
@@ -634,7 +658,7 @@ UC-04 is where a detection becomes a decision. Two questions are answered here, 
 \subsection{Inspect historical data}
 \label{subsec:sd-history}
 
-UC-06 reads what UC-10 has stored. The operator chooses the raw state, the derived features or the inference history, and a period. Iceberg resolves the table, and the rows come from the files kept for that table.
+UC-06 reads what UC-10 has stored. The operator selects the raw state, the derived features, or the inference history for a given period; the Iceberg catalogue resolves the corresponding table snapshots and retrieves the underlying Parquet files stored in MinIO.
 
 \begin{figure}[H]
   \centering

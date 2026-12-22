@@ -13,8 +13,8 @@ This phase enabled the acquisition of domain-specific knowledge, facilitated tec
 
 \subsection{Requirements Engineering and System Design}
 
-The requirements engineering phase followed a plan-driven approach. Unlike conventional software projects in which requirements emerge progressively from a product backlog, the initial specifications of this work were provided directly by EDAG within the framework of the ILTIS project. These specifications included technical requirements, industrial constraints, and interoperability standards, particularly the VDA 5050 protocol used for communication with AGVs and AMRs. The availability of these requirements from the beginning allowed the project scope to be clearly defined and the architectural foundations of the data pipeline to be established before implementation activities started.
-In addition, the information gathered during the literature review was used to evaluate existing solutions, identify technological limitations, and justify the choice of specific frameworks and echnologies adopted throughout the project.
+The requirements engineering phase followed a plan-driven approach. Unlike conventional software projects in which requirements emerge progressively from a product backlog, the initial specifications of this work were provided directly by EDAG within the framework of the Metys project. These specifications included technical requirements, industrial constraints, and interoperability standards, particularly the VDA 5050 protocol used for communication with AGVs and AMRs. The availability of these requirements from the beginning allowed the project scope to be clearly defined and the architectural foundations of the data pipeline to be established before implementation activities started.
+In addition, the information gathered during the literature review was used to evaluate existing solutions, identify technological limitations, and justify the choice of specific frameworks and technologies adopted throughout the project.
 The outcome of this phase included:
 \begin{itemize}
     \item Definition of functional and non-functional requirements.
@@ -40,14 +40,26 @@ Since the project was carried out by a single student, Scrum roles were adapted 
 
 \subsubsection{Sprint Planning}
 
-The development process was organised into two-week sprints. The initial roadmap consisted of the following iterations:
-\begin{enumerate}
-    \item IIoT Simulation Environment Setup.
-    \item Streaming Pipeline and Data Ingestion.
-    \item Data Persistence and Lakehouse Architecture.
-    \item Data Infrastructure Validation and Performance Testing.
-    \item Artificial Intelligence and Anomaly Detection Module I.
-    \item Artificial Intelligence and Anomaly Detection Module II.
-    \item Observability, Alerting, and Final Validation.
-\end{enumerate}
+The development process was organised into seven two-week sprints. Table~\ref{tab:sprint_roadmap} summarises the initial iteration roadmap, core deliverables, and their correspondence with the chapters of this thesis.
+
+\begin{table}[htbp]
+\centering
+\caption{Two-week sprint roadmap and correspondence with thesis chapters.}
+\label{tab:sprint_roadmap}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}c l X c@{}}
+\toprule
+\textbf{Sprint} & \textbf{Iteration Focus} & \textbf{Core Deliverable} & \textbf{Chapters} \\
+\midrule
+1 & IIoT Simulation Environment & Physics-extended Rust VDA 5050 simulator and Mosquitto setup & Ch.~5, 6 \\
+2 & Streaming Pipeline \& Ingestion & Telegraf MQTT--Redpanda bridge and Spark Bronze/Silver jobs & Ch.~5, 6 \\
+3 & Data Persistence \& Lakehouse & MinIO object store, Apache Iceberg catalogue, and QuestDB sink & Ch.~5, 6 \\
+4 & Infrastructure Validation & Multi-day soak test, Iceberg metadata compaction, and tuning & Ch.~7 \\
+5 & Anomaly Detection Module I & PyTorch recurrent autoencoder training and MLflow registry & Ch.~5, 6 \\
+6 & Anomaly Detection Module II & Live Spark scoring job, residual shares, and fault-review service & Ch.~5, 6 \\
+7 & Observability \& Final Validation & Grafana dashboards, 3D digital twin, Node-RED cell, and evaluation & Ch.~6, 7 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 At the end of each sprint, results were reviewed and evaluated against the predefined acceptance criteria. Feedback obtained during these reviews was incorporated into subsequent iterations, enabling continuous improvement of both the infrastructure and the Machine Learning components throughout the project lifecycle.
