@@ -77,36 +77,44 @@ The project requires three command-line tools: `xelatex`, `biber`, and `makeinde
 Install the required packages using `apt`:
 ```bash
 sudo apt update
-sudo apt install -y texlive-xetex texlive-bibtex-extra biber texlive-science texlive-fonts-extra texlive-lang-spanish
+sudo apt install -y texlive-xetex texlive-latex-extra texlive-pictures texlive-science texlive-bibtex-extra biber texlive-lang-spanish
 ```
+*(Or simply run: `./build.sh --install` or `make install`)*
 
 ### Fedora / RHEL
 Install the required packages using `dnf`:
 ```bash
-sudo dnf install -y texlive-xetex texlive-biber texlive-nomencl
+sudo dnf install -y texlive-xetex texlive-biber texlive-latex-extra texlive-pgfplots texlive-csquotes texlive-nomencl
 ```
+*(Or simply run: `./build.sh --install`)*
 
 ### Arch Linux
 Install the required packages using `pacman`:
 ```bash
-sudo pacman -S texlive-bin texlive-bibtexextra biber
+sudo pacman -S --needed texlive-xetex texlive-latexextra texlive-pictures texlive-bibtexextra biber
 ```
+*(Or simply run: `./build.sh --install`)*
 
 ### macOS
 Install MacTeX using Homebrew:
 ```bash
-brew install --cask mactex
+brew install --cask mactex-no-gui
 ```
 *(Or install BasicTeX: `brew install basictex && eval "$(/usr/libexec/path_helper)"`)*
 
 ### Windows
-1. Download and install **MiKTeX** from [miktex.org](https://miktex.org), or install via `winget`:
+1. Install **MiKTeX** automatically via `winget` or the build script:
+   ```cmd
+   build.bat -Install
+   ```
+   Or via `winget`:
    ```cmd
    winget install MiKTeX.MiKTeX
    ```
-2. During installation, select **"Install missing packages on the fly: Yes"**.
+2. Or download the installer directly from [miktex.org](https://miktex.org).
+3. Ensure **"Install missing packages on the fly: Yes"** is selected.
    *(The build scripts also automatically pass `-enable-installer` so missing CTAN packages will be downloaded silently in the background on first run).*
-3. Alternatively, install [TeX Live for Windows](https://www.tug.org/texlive/).
+4. Alternatively, install [TeX Live for Windows](https://www.tug.org/texlive/).
 
 ---
 

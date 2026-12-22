@@ -115,7 +115,7 @@ While computational streaming components behaved stably, post-test inspection re
     \addlegendentry{QuestDB (Zero-GC Columnar Engine)}
 \end{axis}
 \end{tikzpicture}
-\caption{Evolution of memory footprint during the Phase~1 baseline soak test. While Spark, Redpanda, and QuestDB stabilised downward, MinIO exhibited runaway monotonic growth due to accumulating Iceberg metadata indices.}
+\caption{Evolution of memory footprint during the Phase~1 baseline soak test.}
 \label{fig:pipeline_memory_drift_phase1}
 \end{figure}
 
@@ -275,7 +275,7 @@ Figure~\ref{fig:pipeline_memory_drift_phase2} charts the comparative memory traj
     \addlegendentry{MinIO S3 (Bounded Plateau)}
 \end{axis}
 \end{tikzpicture}
-\caption{Evolution of memory footprint over the extended 38.9-hour multi-day soak test. MinIO, Spark, and QuestDB exhibited horizontal stabilisation, while Redpanda reached its pre-allocated Seastar arena ceiling, proving zero unbounded resource growth.}
+\caption{Evolution of memory footprint over the extended 38.9-hour multi-day soak test.}
 \label{fig:pipeline_memory_drift_phase2}
 \end{figure}
 

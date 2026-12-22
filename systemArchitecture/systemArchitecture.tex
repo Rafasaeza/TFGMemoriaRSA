@@ -62,7 +62,7 @@ Each later section opens one of those modules. Figure~\ref{fig:streaming-integra
     \draw[tikzuml dependency style] (plant-start) -- (plant-drop) -- (plant-drop -| plant-end) -- (plant-end);
   \end{tikzpicture}%
   }
-  \caption{UML component view of the six modules. An arrow joins two modules that exchange data. A double arrow marks a connection used in both directions. The later figures name the streams.}
+  \caption{UML component view of the six modules.}
   \label{fig:e2e-architecture}
 \end{figure}
 
@@ -238,7 +238,7 @@ Figure~\ref{fig:streaming-integration-architecture} shows that path. Telegraf st
     \umldep[arg=anomalies]{redpanda}{review}
   \end{tikzpicture}%
   }
-  \caption{UML component view of ingestion. Telegraf carries the MQTT state onto Redpanda and writes the published features and scores into QuestDB. Spark reads the state and publishes the curated rows and the scores. Fault review reads the scores.}
+  \caption{UML component view of ingestion.}
   \label{fig:streaming-integration-architecture}
 \end{figure}
 
@@ -574,7 +574,7 @@ Fault review is the component that keeps that record. It consumes \texttt{fleet-
     \umldep[arg=run]{fault}{mlflowmap}
   \end{tikzpicture}%
   }
-  \caption{UML component view of classification. Fault review groups the scored windows into episodes and stores them in SQLite. The digital twin is the page of the review. A confirmed label fits the relevance mapper and, when the episode is relevant, the fault mapper. Both fits are recorded in MLflow.}
+  \caption{UML component view of classification.}
   \label{fig:fault-review-architecture}
 \end{figure}
 
@@ -682,7 +682,7 @@ Fault review keeps two kinds of row: the aggregates of each episode, which is wh
     \draw[arr, dashed, draw=red!60!black] (ttl.north west) .. controls +(0,1.0) and +(1.1,0) .. (vector.east);
   \end{tikzpicture}%
   }%
-  \caption{The path a review takes through the platform. Fault review folds the scored events of one vehicle into an episode and logs each event, so the label of an operator triggers one read of that log rather than a computation over the aggregates. The window it measures is the logged window whose own span is centred on the highest score of the episode, and that one row carries both halves of the vector: the plant percentiles the detector measured over the samples it scored, and the score, class, thresholds and nine reconstruction shares of every window of the span. Both are expressed against the normal that the model version of the episode was taught as normal. The vector is frozen with its provenance before the two mappers are fitted again, because the log is kept for a bounded time and the normal travels with a model version.}
+  \caption{The path a review takes through the platform.}
   \label{fig:fault-review-labeling-flow}
 \end{figure}
 
@@ -730,7 +730,7 @@ The digital twin was added as that visualisation, and as the page from which the
     \umldep[arg=episodes]{review}{twin}
   \end{tikzpicture}%
   }
-  \caption{UML component view of the digital twin. The twin reads the plant from Mosquitto and the episodes from fault review.}
+  \caption{UML component view of the digital twin.}
   \label{fig:digital-twin-architecture}
 \end{figure}
 

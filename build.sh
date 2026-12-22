@@ -10,11 +10,59 @@ cd "$ROOT" || exit 1
 DOC="main"
 LOG="./build.log"
 
-#───────── clean ──────────────────────────────────────────────────────────────
+#───────── clean / install options ──────────────────────────────────────────
 if [ "${1:-}" = "clean" ]; then
   rm -f "$DOC".{aux,toc,lof,lot,bbl,blg,nlo,nls,ilg,out,run.xml,bcf,log,fls,synctex.gz} "$DOC.pdf" "$LOG" "$LOG.biber" "$LOG.makeindex"
   echo "Auxiliary files cleaned."
   exit 0
+fi
+
+install_dependencies() {
+  echo "Attempting to install required LaTeX packages..."
+  if [ "$(uname)" = "Darwin" ]; then
+    if command -v brew >/dev/null 2>&1; then
+      echo "Running: brew install --cask mactex-no-gui"
+      brew install --cask mactex-no-gui || brew install basictex
+    else
+      echo "Homebrew not found. Please install MacTeX from https://tug.org/mactex/ or install Homebrew."
+      return 1
+    fi
+  elif [ -f /etc/os-release ]; then
+    . /etc/os-release
+    case "${ID:-}" in
+      ubuntu|debian|linuxmint|pop)
+        echo "Running: sudo apt update && sudo apt install -y texlive-xetex texlive-latex-extra texlive-pictures texlive-science texlive-bibtex-extra biber texlive-lang-spanish"
+        sudo apt update && sudo apt install -y texlive-xetex texlive-latex-extra texlive-pictures texlive-science texlive-bibtex-extra biber texlive-lang-spanish
+        ;;
+      fedora|rhel|centos)
+        echo "Running: sudo dnf install -y texlive-xetex texlive-biber texlive-latex-extra texlive-pgfplots texlive-csquotes texlive-nomencl"
+        sudo dnf install -y texlive-xetex texlive-biber texlive-latex-extra texlive-pgfplots texlive-csquotes texlive-nomencl
+        ;;
+      arch|manjaro)
+        echo "Running: sudo pacman -S --needed --noconfirm texlive-xetex texlive-latexextra texlive-pictures texlive-bibtexextra biber"
+        sudo pacman -S --needed --noconfirm texlive-xetex texlive-latexextra texlive-pictures texlive-bibtexextra biber
+        ;;
+      *)
+        echo "Unsupported Linux distribution: ${ID:-unknown}. Please install TeX Live (XeLaTeX, Biber, MakeIndex) manually."
+        return 1
+        ;;
+    esac
+  elif command -v winget.exe >/dev/null 2>&1; then
+    echo "Running: winget.exe install MiKTeX.MiKTeX"
+    winget.exe install MiKTeX.MiKTeX --accept-package-agreements --accept-source-agreements
+  else
+    echo "Could not detect package manager. Please install TeX Live or MiKTeX manually."
+    return 1
+  fi
+}
+
+if [ "${1:-}" = "--install" ] || [ "${1:-}" = "-i" ] || [ "${1:-}" = "install" ]; then
+  install_dependencies || exit 1
+  echo "Installation step finished."
+  if [ "${2:-}" != "build" ]; then
+    echo "Re-run ./build.sh to compile."
+    exit 0
+  fi
 fi
 
 #───────── localización dinámica de ejecutables ──────────────────────────────
@@ -139,31 +187,49 @@ BIBER="$(probe_tool biber)"
 MAKEINDEX="$(probe_tool makeindex)"
 
 if [ -z "$XELATEX" ] || [ -z "$BIBER" ]; then
+  if [ -t 0 ]; then
+    printf 'Required LaTeX tools not found. Would you like to attempt automatic installation? [y/N]: '
+    read -r ans
+    case "$ans" in
+      [yY]|[yY][eE][sS])
+        if install_dependencies; then
+          XELATEX="$(probe_tool xelatex)"
+          BIBER="$(probe_tool biber)"
+          MAKEINDEX="$(probe_tool makeindex)"
+        fi
+        ;;
+    esac
+  fi
+fi
+
+if [ -z "$XELATEX" ] || [ -z "$BIBER" ]; then
   echo "========================================================================"
   echo "ERROR: Required LaTeX tools not found."
   [ -z "$XELATEX" ] && echo "  - Missing: xelatex"
   [ -z "$BIBER" ]   && echo "  - Missing: biber"
   echo "------------------------------------------------------------------------"
-  echo "Recommended installation by operating system:"
+  echo "Automatic installation command:"
+  echo "  ./build.sh --install"
   echo ""
-  echo "  * Ubuntu / Debian / WSL (Linux):"
+  echo "Or install manually by operating system:"
+  echo ""
+  echo "  * Ubuntu / Debian / Mint / WSL (Linux):"
   echo "      sudo apt update"
-  echo "      sudo apt install -y texlive-xetex texlive-bibtex-extra biber texlive-science texlive-fonts-extra texlive-lang-spanish"
+  echo "      sudo apt install -y texlive-xetex texlive-latex-extra texlive-pictures texlive-science texlive-bibtex-extra biber texlive-lang-spanish"
   echo ""
   echo "  * Fedora / RHEL:"
-  echo "      sudo dnf install -y texlive-xetex texlive-biber texlive-nomencl"
+  echo "      sudo dnf install -y texlive-xetex texlive-biber texlive-latex-extra texlive-pgfplots texlive-csquotes texlive-nomencl"
   echo ""
   echo "  * Arch Linux:"
-  echo "      sudo pacman -S texlive-bin texlive-bibtexextra biber"
+  echo "      sudo pacman -S --needed texlive-xetex texlive-latexextra texlive-pictures texlive-bibtexextra biber"
   echo ""
   echo "  * macOS (with Homebrew):"
-  echo "      brew install --cask mactex"
+  echo "      brew install --cask mactex-no-gui"
   echo "      (or: brew install basictex && eval \"\$(/usr/libexec/path_helper)\")"
   echo ""
-  echo "  * Windows (PowerShell / Git Bash):"
-  echo "      Install MiKTeX (https://miktex.org) or run in CMD/PowerShell:"
+  echo "  * Windows (PowerShell / CMD / Git Bash):"
   echo "      winget install MiKTeX.MiKTeX"
-  echo "      (ensure 'Install missing packages on the fly' is enabled)"
+  echo "      (or download installer from https://miktex.org)"
   echo "========================================================================"
   exit 1
 fi

@@ -1,10 +1,14 @@
 <#
   TFG Build Script for Windows: xelatex + biber + nomenclature.
-  Usage:  .\build.ps1          compile
-          .\build.ps1 -Clean   clean auxiliary files
+  Usage:  .\build.ps1            compile
+          .\build.ps1 -Clean     clean auxiliary files
+          .\build.ps1 -Install   install MiKTeX via winget
   Note: Automatically discovers MiKTeX and TeX Live on any drive/path.
 #>
-param([switch]$Clean)
+param(
+  [switch]$Clean,
+  [switch]$Install
+)
 
 $ErrorActionPreference = 'Continue'
 $Doc = 'main'
@@ -100,9 +104,44 @@ function Resolve-Tool([string]$name) {
   return $null
 }
 
+function Install-Tools {
+  Write-Host 'Attempting to install MiKTeX via winget...'
+  $winget = Get-Command 'winget.exe' -ErrorAction SilentlyContinue
+  if ($winget) {
+    & winget.exe install MiKTeX.MiKTeX --accept-package-agreements --accept-source-agreements
+    return ($LASTEXITCODE -eq 0)
+  } else {
+    Write-Host 'winget not found on this system. Please download and install MiKTeX from https://miktex.org'
+    return $false
+  }
+}
+
+if ($Install) {
+  if (Install-Tools) {
+    Write-Host 'Installation completed. Checking tools...'
+  } else {
+    Write-Host 'Installation failed or canceled.'
+    exit 1
+  }
+}
+
 $XeLaTeX   = Resolve-Tool 'xelatex'
 $Biber     = Resolve-Tool 'biber'
 $MakeIndex = Resolve-Tool 'makeindex'
+
+if (-not $XeLaTeX -or -not $Biber) {
+  if (-not $Install -and [Environment]::UserInteractive) {
+    Write-Host 'Required LaTeX tools not found.'
+    $ans = Read-Host 'Would you like to install MiKTeX automatically via winget? [Y/N]'
+    if ($ans -match '^(y|yes)$') {
+      if (Install-Tools) {
+        $XeLaTeX   = Resolve-Tool 'xelatex'
+        $Biber     = Resolve-Tool 'biber'
+        $MakeIndex = Resolve-Tool 'makeindex'
+      }
+    }
+  }
+}
 
 if (-not $XeLaTeX -or -not $Biber) {
   Write-Host '========================================================================'
@@ -110,11 +149,13 @@ if (-not $XeLaTeX -or -not $Biber) {
   if (-not $XeLaTeX) { Write-Host '  - Missing: xelatex' }
   if (-not $Biber)   { Write-Host '  - Missing: biber' }
   Write-Host '------------------------------------------------------------------------'
-  Write-Host 'Recommended installation on Windows:'
-  Write-Host '  1. Download and install MiKTeX from https://miktex.org or via winget:'
-  Write-Host '       winget install MiKTeX.MiKTeX'
-  Write-Host '  2. During installation, select "Install missing packages on the fly: Yes".'
-  Write-Host '  3. Alternatively, you can install TeX Live: https://www.tug.org/texlive/'
+  Write-Host 'Automatic installation:'
+  Write-Host '  .\build.ps1 -Install'
+  Write-Host ''
+  Write-Host 'Manual installation on Windows:'
+  Write-Host '  1. Run in PowerShell/CMD: winget install MiKTeX.MiKTeX'
+  Write-Host '  2. Or download installer from https://miktex.org'
+  Write-Host '  3. Ensure "Install missing packages on the fly" is set to Yes.'
   Write-Host '========================================================================'
   exit 1
 }
