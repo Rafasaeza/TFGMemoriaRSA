@@ -676,90 +676,92 @@ Three things the drawing leaves out, because none of them is a state. The measur
     font=\small,
     arr/.style={-{Stealth[length=2.6mm]}, draw=black!60, thick},
     ret/.style={-{Stealth[length=2.6mm]}, draw=red!60!black, thick, dashed},
-    lab/.style={font=\scriptsize, inner sep=1pt, text=black!75},
-    band/.style={draw=#1, rounded corners=3pt, line width=0.9pt},
-    btitle/.style={font=\large\bfseries, anchor=north east, inner sep=2pt,
-                   fill=white, rounded corners=1.5pt},
+    lab/.style={font=\scriptsize, inner sep=1.5pt, text=black!75, fill=white},
+    btitle/.style={font=\normalsize\bfseries, anchor=south west, inner sep=0pt},
     init/.style={circle, draw=black!60, fill=black!60, inner sep=1.3pt},
-    st/.style={draw=black!45, fill=white, rounded corners=2pt, align=center,
-               inner sep=4pt, text width=#1},
-    st/.default=4.2cm,
-    trap/.style={draw=red!60!black, fill=red!4, rounded corners=2pt, align=center,
-                 inner sep=4pt, text width=#1},
-    trap/.default=4.2cm,
+    sv/.style={draw=green!50!black, fill=green!6, rounded corners=2pt,
+               align=center, inner sep=4pt, text width=3.5cm},
+    trap/.style={draw=red!60!black, fill=red!5, rounded corners=2pt,
+                 align=center, inner sep=4pt, text width=3.5cm},
+    eph/.style={draw=orange!70!black, fill=orange!8, rounded corners=2pt,
+                align=center, inner sep=4pt, text width=3.5cm},
   ]
-    % what the store knows, and what only this browser tab knows
-    \draw[band=green!50!black, fill=green!4]  (0,0)     rectangle (17.2,-6.4);
-    \draw[band=orange!70!black, fill=orange!5] (0,-7.0) rectangle (17.2,-11.2);
-    \node[btitle] at (17.2,0)    {what the store knows: a reload puts it back};
-    \node[btitle] at (17.2,-7.0) {what only this tab knows: a reload erases it};
+    \node[btitle] at (0,-0.35) {what the store knows, so a reload puts it back};
+    \node[btitle] at (0,-6.15) {what only this tab knows, so a reload erases it};
+    \draw[draw=green!50!black, fill=green!3, rounded corners=3pt, line width=0.9pt]
+      (0,-0.55) rectangle (20.6,-4.95);
+    \draw[draw=orange!70!black, fill=orange!4, densely dashed, rounded corners=3pt,
+          line width=0.9pt] (0,-6.35) rectangle (20.6,-11.35);
 
-    \node[init] (start) at (0.6,-0.7) {};
-    \node[st] (un) at (3.3,-1.9) {\textbf{Unanswered}\\
+    \node[sv]  (un)   at (3.0,-2.85)  {\textbf{Unanswered}\\
       \textit{To review: the card offers the suggestion}};
-    \node[st] (inc) at (9.2,-1.9) {\textbf{Carried by an incident}\\
+    \node[trap] (wait) at (8.2,-2.85) {\textbf{Answered, waiting}\\
+      \textit{still To review, still offering Accept}};
+    \node[sv]  (inc)  at (13.4,-2.85) {\textbf{Carried by an incident}\\
       \textit{gone from To review: its states are\\ Figure~\ref{fig:fault-review-lifecycle}}};
-    \node[st] (fa) at (14.6,-1.9) {\textbf{Learned as a false alarm}\\
+    \node[sv]  (fa)   at (18.2,-2.85) {\textbf{Learned as a false alarm}\\
       \textit{Confirmed: only Undo is offered}};
-    \node[trap] (wait) at (3.3,-5.0) {\textbf{Answered, waiting for its incident}\\
-      \textit{still To review, still offering Accept,\\ though it was answered}};
 
-    \node[st] (choose) at (2.5,-9.1) {\textbf{Choosing}\\
+    \node[eph] (choose) at (3.0,-7.5)  {\textbf{Choosing}\\
       \textit{the operator's own words}};
-    \node[st] (send) at (8.2,-9.1) {\textbf{Sending}\\
+    \node[eph] (send)  at (8.2,-7.5)   {\textbf{Sending}\\
       \textit{every button of the card disabled}};
-    \node[st] (bad) at (14.3,-9.1) {\textbf{Refused}\\
+    \node[eph] (bad)   at (8.2,-10.25) {\textbf{Refused}\\
       \textit{the server's sentence, in an alert line}};
 
-    \draw[arr] (start) |- (un.north west);
-    \node[lab, anchor=west] at (0.85,-1.15) {the poll found it};
+    \node[init] (start) at (-1.9,-2.85) {};
+    \draw[arr] (start) -- node[lab, above] {the poll found it} (un.west);
 
-    % the operator's own three transitions
-    \draw[arr] (un.south) -- node[lab, right, anchor=west] {pick a label}
-      (choose.north);
-    \draw[arr] ([xshift=8mm]choose.north) -- node[lab, right] {Clear}
-      ([xshift=8mm]un.south);
+    % the operator's own three
+    \draw[arr] ([xshift=-9mm]un.south) -- node[lab, right] {pick a label}
+      ([xshift=-9mm]choose.north);
+    \draw[arr] ([xshift=9mm]choose.north) -- node[lab, left] {Clear}
+      ([xshift=9mm]un.south);
     \draw[arr] (choose.east) -- node[lab, above] {Accept} (send.west);
 
-    % the four answers the two calls of one Accept can give
-    \draw[arr] (send.north west) -- node[lab, right, align=left]
-      {the label saved,\\ the incident refused} (wait.south east);
-    \draw[arr] (send.north) -- node[lab, right, align=left] {both calls saved it}
-      (inc.south);
-    \draw[arr] (send.east) -- (11.4,-9.1) |- node[lab, above, anchor=south west]
-      {the false alarm saved} (fa.south);
-    \draw[arr] (send) -- node[lab, above] {the first call failed} (bad);
+    % the four answers of the two calls one Accept is made of, fanned upward
+    \draw[arr] ([xshift=-1.3cm]send.north) --
+      node[lab, align=right, anchor=east] {the label saved, the incident refused}
+      ([xshift=-1.3cm]wait.south);
+    \draw[arr] (send.north east) -- (inc.south west);
+    \node[lab, anchor=west] at (9.6,-4.55) {both calls saved it};
+    \draw[arr, rounded corners=2pt] (send.east) -|
+      node[lab, above, pos=0.35] {the false alarm saved} (fa.south);
+    \draw[arr] ([xshift=-1.3cm]send.south) -- node[lab, anchor=west]
+      {the first call failed} ([xshift=-1.3cm]bad.north);
 
-    % the two ways back, and the guard the page reads to tell them apart
-    \draw[arr] (bad.south west) to[bend right=26]
-      node[lab, below, align=center]
-      {Accept again [the episode is not confirmed], so both calls}
-      (send.south east);
-    \draw[arr] (wait.south west) to[bend right=26]
-      node[lab, left, align=right]
-      {Accept again [confirmed],\\ so only the incident call}
-      (send.west);
-    \draw[arr] (fa.north) -- ++(0,0.7) -| node[lab, pos=0.25, above] {Undo}
+    % the two retries, and the answer the page reads to tell them apart
+    \draw[arr] ([xshift=1.3cm]bad.north) -- node[lab, anchor=west, align=left]
+      {Accept again,\\ nothing was stored} ([xshift=1.3cm]send.south);
+    \draw[arr] ([xshift=1.7cm]wait.south) --
+      node[lab, anchor=west, align=left, pos=0.18]
+      {Accept again,\\ the answer was stored} ([xshift=1.7cm]send.north);
+
+    % the two the store decides, bridging above the row
+    \draw[arr] (fa.north) -- ++(0,1.05) -| node[lab, above, pos=0.5] {Undo}
       (un.north);
-    \draw[arr] (inc.west) -- node[lab, above] {the link was removed} (un.east);
-    \draw[ret] (inc.south west) to[bend right=20]
-      node[lab, below, align=center, text=red!60!black]
-      {the incident list failed while the episode list did not, so the stale link
-       set puts it back in To review} (wait.north east);
+    \draw[arr] (inc.north) -- ++(0,0.4) -| node[lab, above, pos=0.5]
+      {the link was removed} ([xshift=1.1cm]un.north);
 
-    \node[lab, anchor=west, align=left, text=red!60!black] at (10.6,-10.55)
-      {the two states on the left are drawn\\ with the same tab and the same buttons};
+    \draw[ret] ([xshift=-8mm]inc.south) -- ++(0,-0.6) -|
+      node[lab, above, pos=0.5] {a stale link set} ([xshift=6mm]wait.north);
+
+    \node[font=\scriptsize, text=black!70, anchor=west] at (0,-11.75)
+      {red: a state entered only by a failure};
   \end{tikzpicture}%
   }
   \caption{The review card as the page holds it. The page keeps no state of its
   own for an episode: it recomputes which of these it is in once a second, from
   the episode list and the incident list, which are asked separately. That is what
-  the two bands are drawn for: the four states in the upper one come back after a
-  reload, and the three in the lower one do not, so a reload erases the evidence
-  of a refusal and keeps the state the refusal left behind. Two of the seven
-  states are entered only by a failure, and the one an answer lands in when its
-  incident could not be opened is drawn with the same tab and the same two buttons
-  as the state of an episode nobody has answered yet.}
+  the two bands are drawn for: the three states in the upper one come back after a
+  reload and the three in the lower one do not, so a reload erases the evidence of
+  a refusal and keeps the state the refusal left behind. Each arrow names the
+  event and not its consequence: of the two calls an Accept is made of, failing
+  the first leaves nothing stored and failing the second leaves the answer stored
+  and its incident missing, which the page draws as the same tab, the same card
+  and the same button it uses for an episode nobody has answered. The two ways
+  back are therefore the same button, and what tells them apart is not something
+  the page remembers but the stored answer it reads back.}
   \label{fig:review-card-lifecycle}
 \end{figure}
 
@@ -771,83 +773,76 @@ to draw, and where. The two lists are asked separately, so an episode can be put
 back in the review list by one of the two reads having failed while the other
 succeeded. And because an answer and its incident are two calls rather than one,
 failing the second leaves the episode in a state the page draws exactly as it
-draws an episode nobody has answered: the same tab, the same card, the same
-button, and the reason in a line of text that the next attempt or a change of tab
-erases. Pressing that button again is the way out, and it is safe because the page
-asks the server whether the answer was stored instead of remembering it: with the
-answer stored, only the incident is sent again.
+draws an episode nobody has answered, with the reason in a line of text that the
+next attempt or a change of tab erases. Pressing that button again is the way out,
+and it is safe because the page asks the server whether the answer was stored
+instead of remembering it: with the answer stored, only the incident is sent
+again.
 
 \begin{figure}[H]
   \centering
-  \resizebox{0.99\linewidth}{!}{%
+  \resizebox{!}{0.76\textheight}{%
   \begin{tikzpicture}
-    \tikzumlset{call dt=5, call padding=1.6}
+    \tikzumlset{call padding=1.6}
     \begin{umlseqdiag}
       \umlactor[no ddots, x=0]{Operator}
-      \umlobject[no ddots, x=5.0]{Twin}
-      \umlobject[no ddots, x=10.8]{Review}
-      \umlobject[no ddots, x=16.8, stereo=database]{Store}
-      \begin{umlcall}[op={log window \texttt{17:48:23} opens the episode},
+      \umlobject[no ddots, x=5.2]{Twin}
+      \umlobject[no ddots, x=11.0]{Review}
+      \umlobject[no ddots, x=17.6, stereo=database]{Store}
+      \begin{umlcall}[dt=5, op={log window \texttt{17:48:23} opens the episode},
         type=asynchron]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=17, op={\texttt{GET /api/episodes}}, type=synchron,
-        return={the open card}]{Twin}{Review}\end{umlcall}
-      \begin{umlcall}[dt=5, op={show the card}, type=asynchron]{Twin}{Operator}
-      \end{umlcall}
-      \begin{umlcall}[dt=8, op={Accept \texttt{GearboxDegradation}},
+      \begin{umlcall}[dt=15, op={\texttt{GET /api/episodes}}, type=synchron,
+        return={the open card, 55 s old}]{Twin}{Review}\end{umlcall}
+      \begin{umlcall}[dt=11, op={Accept \texttt{GearboxDegradation}},
         type=asynchron]{Operator}{Twin}\end{umlcall}
-      \begin{umlfragment}[type=alt,
-        label={one answer and its incident, over the two episodes of that morning},
-        inner xsep=13, inner ysep=2]
-        \begin{umlcall}[dt=15,
-          op={\texttt{POST /confirm} at \texttt{17:49:18}, 55 s after it opened},
-          type=synchron, return={label}]{Twin}{Review}\end{umlcall}
-        \begin{umlcall}[dt=6,
-          op={read the \texttt{60 s} centred on \texttt{17:49:10}}, type=synchron,
-          return={the log ends at \texttt{17:49:17}}]{Review}{Store}\end{umlcall}
-        \begin{umlcall}[dt=4, op={keep the answer, freeze no vector},
-          type=asynchron]{Review}{Store}\end{umlcall}
-        \begin{umlcall}[dt=9, op={\texttt{POST /incidents}}, type=synchron,
-          return={refused: \texttt{17:49:40} had not happened}]{Twin}{Review}
-        \end{umlcall}
-        \umlfpart[{answered four minutes after it opened}]
-        \begin{umlcall}[dt=9, op={\texttt{POST /confirm} at \texttt{17:24:01}},
-          type=synchron, return={label}]{Twin}{Review}\end{umlcall}
-        \begin{umlcall}[dt=6,
-          op={read the \texttt{60 s} centred on \texttt{17:22:01}}, type=synchron,
-          return={\texttt{17:21:31} to \texttt{17:22:31}, 60 samples},
-          ]{Review}{Store}\end{umlcall}
-        \begin{umlcall}[dt=4, op={freeze the vector, 34 numbers},
-          type=asynchron]{Review}{Store}\end{umlcall}
-        \begin{umlcall}[dt=6, op={\texttt{POST /incidents}}, type=synchron,
-          return={opened at \texttt{17:24:04}}]{Twin}{Review}\end{umlcall}
-      \end{umlfragment}
-      \begin{umlcall}[dt=17, op={log window \texttt{17:53:12}, the 30th normal one,
-        closes the episode}, type=asynchron]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=11,
-        op={read the \texttt{60 s} centred on its worst window, now
-          \texttt{17:50:49}}, type=synchron,
-        return={\texttt{17:50:19} to \texttt{17:51:19}, 60 samples}]{Review}{Store}
+      \begin{umlcall}[dt=14, op={\texttt{POST /confirm} at \texttt{17:49:18}},
+        type=synchron, return={the label}]{Twin}{Review}\end{umlcall}
+      \begin{umlcall}[dt=14,
+        op={read the \texttt{60 s} centred on \texttt{17:49:10}}, type=synchron,
+        return={the log ends at \texttt{17:49:17}}]{Review}{Store}\end{umlcall}
+      \begin{umlcall}[dt=14, op={keep the answer, freeze no vector},
+        type=synchron, return={the review row}]{Review}{Store}\end{umlcall}
+      \begin{umlcall}[dt=14, op={\texttt{POST /incidents}}, type=synchron,
+        return={refused: \texttt{17:49:40} had not happened}]{Twin}{Review}
       \end{umlcall}
-      \begin{umlcall}[dt=5, op={freeze the vector the answer was owed},
+      \begin{umlcall}[dt=18, op={log window \texttt{17:53:12} closes the episode},
         type=asynchron]{Review}{Store}\end{umlcall}
+      \begin{umlcall}[dt=15,
+        op={read its \texttt{60 s}, worst window now \texttt{17:50:49}},
+        type=synchron, return={\texttt{17:50:19} to \texttt{17:51:19}}]{Review}{Store}
+      \end{umlcall}
+      \begin{umlcall}[dt=14, op={freeze the vector the answer was owed},
+        type=synchron, return={the training row}]{Review}{Store}\end{umlcall}
     \end{umlseqdiag}
   \end{tikzpicture}%
   }
-  \caption{One review, drawn with its own clock values. Every time in the figure
-  is a value this deployment recorded rather than a round number: the refused
-  interval was \texttt{17:48:40} to \texttt{17:49:40}, the log of the vehicle
-  ended at \texttt{17:49:17}, and the first logged window that could have measured
-  that interval arrived at \texttt{17:49:25}, seven seconds after the answer was
-  given. The two parts of the alternative are the two episodes of that morning,
-  which differ in nothing but when they were answered, and each is named by the
-  worst window the measurement was centred on: the second one was answered four
-  minutes into its episode, when the peak it froze was already behind it. The last
-  three messages are the deferred measurement: the interval the first answer was
-  refused over belonged to an episode that had not finished happening, and the
-  close of that episode is where it was measured, centred this time on the worst
-  window of the whole episode, ninety-one seconds after the answer.}
+  \caption{One review, drawn with its own clock values, \texttt{t11} answering
+  \texttt{GearboxDegradation} fifty-five seconds into its episode. Every time is a
+  value this deployment recorded rather than a round number. The interval the
+  measurement wants is the sixty seconds centred on the worst window of the
+  episode, and at the moment of the answer that window was \texttt{17:49:10}, so
+  the interval reached to \texttt{17:49:40} while the log of the vehicle ended at
+  \texttt{17:49:17}: twenty-one seconds of it had not happened yet, and the first
+  logged window that could have measured it arrived at \texttt{17:49:25}, seven
+  seconds after the answer was given. The answer is kept and its incident is
+  refused; the last three messages are the deferred measurement, taken when the
+  episode closed, centred this time on the worst window of the whole episode,
+  ninety-one seconds after the answer. The other episode of that morning,
+  \texttt{17:19:29}, went through the same two calls four minutes after it opened:
+  its worst window was already behind it at \texttt{17:22:02}, so its vector was
+  frozen in the instant over \texttt{17:21:31} to \texttt{17:22:31} and its
+  incident opened at \texttt{17:24:04}.}
   \label{fig:review-worked-example}
 \end{figure}
+
+
+
+
+
+
+
+
+
 
 The review this section describes is specified in Chapter~\ref{chap:requirements_analysis}: use case UC-04 in Section~\ref{sec:use_cases} is the requirement it implements, and Figure~\ref{fig:sd-classify} is the message sequence of one review, from the detection that opens the episode to the fit that an answer starts.
 \section{Grafana Dashboards}
