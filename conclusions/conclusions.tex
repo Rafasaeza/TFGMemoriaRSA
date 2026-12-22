@@ -10,12 +10,12 @@
 \section{Future Work}
 \label{sec:future_work}
 
-The conclusions of this thesis, set against the objectives of Chapter~\ref{chap:introduction}, are left to be written once the evaluation of the detector is closed. Three limitations are already fixed by the scope of the prototype. They are recorded here so that the missing work is explicit.
+The conclusions of this thesis, set against the objectives of Chapter~\ref{chap:introduction}, are left to be written once the evaluation of the detector is closed. Four limitations are already fixed by the scope of the prototype. They are recorded here so that the missing work is explicit.
 
 \subsection{A central authentication service}
 \label{subsec:future_authentication}
 
-The platform does not identify its users. Grafana, MLflow, the MinIO console, QuestDB, the Node-RED editor, and the portal answer whoever can open the corresponding port, in several cases with the password left by the container image. The omission follows from the time available for the thesis and from the decision to build a proof of concept on a development machine, rather than a system operated in a plant.
+The platform does not identify its users. Grafana, MLflow, the MinIO console, QuestDB, the Node-RED editor, and the digital twin answer whoever can open the corresponding port, several of them with the development password the repository ships with. The Iceberg REST catalog goes one step further and answers on port 8181 without any credential, so a process that reaches that port can move the pointer to the current metadata of any table. The omission follows from the time available for the thesis and from the decision to build a proof of concept on a development machine, rather than a system operated in a plant.
 
 That gap is not a detail of the interface. The same pages that display a battery also inject a fault into a vehicle, promote a model onto the live stream, and read the telemetry of the fleet. Without a user there is no record of who performed the action, and no basis on which to refuse it. In a plant this would be unacceptable: the prototype already concentrates the commands that move a vehicle and the model that labels its behaviour.
 
@@ -34,3 +34,10 @@ Protecting those hops with Transport Layer Security (TLS) is the corresponding l
 The stack runs under Docker Compose on a single workstation. Chapter~\ref{chap:introduction} already bounds the prototype by the processor, the memory, and the disk of that host. A fleet larger than the five simulated vehicles, or a Spark job that must outgrow one process, needs a scheduler that can place the services on more than one machine and restart them when a node fails.
 
 Kubernetes is a concrete form of that deployment. The services are already containers, with health checks and one-shot initialisation containers, which correspond to probes and jobs. The future work is to run the same pipeline under Kubernetes, so that the broker, the stream processors, and the object store can be scaled independently of the laptop used here. The path from the vehicle to the anomaly score remains the one designed in Chapter~\ref{chap:system_architecture}.
+
+\subsection{A shared store for the known-fault label}
+\label{subsec:future_fault_label}
+
+The detector classifies each window as normal, suspicious, or anomalous, and it reports the share of the reconstruction error on each contracted channel, but it does not name the fault. The operator assigns that name on the digital twin, on the episode that groups the elevated windows of one vehicle, either by writing a label or by reusing one already written. Because the time available for the thesis did not cover a table for that assignment, the browser keeps the episode and the label in its own storage.
+
+The label therefore stays on the machine where it was typed. It does not travel with the scored windows in the lakehouse, so a second browser, or the same page after the site data are cleared, cannot read it, and repeating the evaluation on another computer starts without the types already named. The continuation is a shared table that stores the episode and its label beside the scored history, so that the type remains after the browser is closed and can be read when the same capture is scored again.

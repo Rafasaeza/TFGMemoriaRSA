@@ -4,7 +4,7 @@
 
 \section{Motivation}
 Industry 4.0 is no longer just a concept, but a reality transforming factories worldwide. 
-The arrival of these emerging technologies opens up vast opportunities to optimize production processes, shifting the focus from mere automation toward creating truly intelligent factories.
+The arrival of these emerging technologies opens up vast opportunities to optimise production processes, shifting the focus from mere automation toward creating truly intelligent factories.
 A key enabler of Industry 4.0 is the deployment of Automated Guided Vehicles (AGVs) and Autonomous Mobile Robots (AMRs).
 
 \textbf{AGVs} are driverless vehicles used to automate material transportation in warehouses and manufacturing facilities. 
@@ -18,7 +18,7 @@ Common industrial tasks performed by AGVs include:
 \end{itemize} 
 
 \textbf{AMRs} represent a more advanced class of driverless vehicles. 
-They navigate dynamically using onboard sensors and technologies such as cameras, LiDAR, and SLAM (Simultaneous Localization and Mapping), allowing them to adapt their routes according to changing environmental conditions without requiring physical floor infrastructure. 
+They navigate dynamically using onboard sensors and technologies such as cameras, LiDAR, and SLAM (Simultaneous Localisation and Mapping), allowing them to adapt their routes according to changing environmental conditions without requiring physical floor infrastructure. 
 Common production applications include: 
 \begin{itemize} 
     \item Autonomous material delivery between production cells. 
@@ -56,24 +56,24 @@ Through a review of this literature, four key limitations emerge as critical fac
     \item \textbf{Real-time integration of machine learning models:} Deploying machine learning inference within real-time environments to enable immediate anomaly detection and automated response.
 \end{itemize}
 
-To complement the core challenges identified in the literature, an additional constraint must be considered in this work: the total lack of labeled historical error data, which precludes the use of supervised learning approaches.\\
+To complement the core challenges identified in the literature, an additional constraint must be considered in this work: the total lack of labelled historical error data, which precludes the use of supervised learning approaches.\\
 
 \section{Objectives}
 As demonstrated in the previous section, AGVs and AMRs are fully integrated into Industry 4.0 processes. While they drive automation across the production line, their critical role implies that any asset failure can lead to a complete halt in production.
 However, while numerous studies validate the effectiveness of machine learning for anomaly detection, translating these approaches into real-world production environments presents significant technical limitations.
 
-To address these challenges, this project aims to design and implement a fully decoupled, end-to-end architecture for real-time anomaly detection. Broadly speaking, the proposed pipeline encompasses the entire data lifecycle: from simulated AGV telemetry generation, real-time data ingestion, processing, and persistence, to unsupervised machine learning anomaly detection and interactive visualization of diagnostic metrics.
+To address these challenges, this project aims to design and implement a fully decoupled, end-to-end architecture for real-time anomaly detection. Broadly speaking, the proposed pipeline encompasses the entire data lifecycle: from simulated AGV telemetry generation, real-time data ingestion, processing, and persistence, to unsupervised machine learning anomaly detection and interactive visualisation of diagnostic metrics.
 
 To achieve this overarching goal, the project is structured into five specific technical objectives:
 \begin{enumerate}
     \item \textbf{Adaptation of the VDA 5050\cite{vda5050standard} Simulator\cite{bostanciVda5050}:} 
-    Due to hardware constraints and limited access to physical AGVs, utilizing real industrial data is often unfeasible. Therefore, a Rust-based VDA 5050 simulator is to be adapted to generate realistic telemetry streams. The simulation is extended beyond pure protocol compliance to model real-world robot physics and key health metrics, including motor current, motor voltage, motor temperature, linear velocity, and battery state. NOVA, provided by EDAG, and Google Gemini assist the extension of the Rust codebase. A proposal is kept only after it matches the specification and passes the tests of the physical relations.
+    Due to hardware constraints and limited access to physical AGVs, utilising real industrial data is often unfeasible. Therefore, a Rust-based VDA 5050 simulator is to be adapted to generate realistic telemetry streams. The simulation is extended beyond pure protocol compliance to model real-world robot physics and key health metrics, including motor current, motor voltage, motor temperature, linear velocity, and battery state.
 
     \item \textbf{Real-Time Data Pipeline Implementation:} 
-    To process raw telemetry streams before they reach downstream machine learning components, Apache Spark\cite{apache_spark} is used to ingest raw streams, cleanse null fields, append ingestion timestamps, and standardize data structures. Cleaned events are to be published to a Redpanda\cite{redpanda} event broker. This Kafka-compatible streaming layer decouples system modules, allowing independent producers and consumers to interact seamlessly.
+    To process raw telemetry streams before they reach downstream machine learning components, Apache Spark\cite{apache_spark} is used to ingest raw streams, cleanse null fields, append ingestion timestamps, and standardise data structures. Cleaned events are to be published to a Redpanda\cite{redpanda} event broker. This Kafka-compatible streaming layer decouples system modules, allowing independent producers and consumers to interact seamlessly.
 
     \item \textbf{Data Lakehouse and Medallion Architecture\cite{dey2026lakehouse}:} 
-    To ensure scalable, long-term persistence, a Data Lakehouse paradigm is adopted. It combines the cost-effective storage of object repositories (S3-compatible MinIO\cite{minio}) with the structured, ACID-compliant query capabilities of Apache Iceberg\cite{apache_iceberg}. Data is to be organized following a Medallion Architecture:
+    To ensure scalable, long-term persistence, a Data Lakehouse paradigm is adopted. It combines the cost-effective storage of object repositories (S3-compatible MinIO\cite{minio}) with the structured, ACID-compliant query capabilities of Apache Iceberg\cite{apache_iceberg}. Data is to be organised following a Medallion Architecture:
     \begin{itemize}
         \item \textbf{Bronze Layer:} To store raw, unprocessed telemetry streams exactly as received.
         \item \textbf{Silver Layer:} To contain cleaned, validated, and enriched data with added ingestion metadata.
@@ -83,7 +83,7 @@ To achieve this overarching goal, the project is structured into five specific t
     \item \textbf{Deep Learning for Anomaly Detection:} 
     Serving as the core analytical engine, this component focuses on unsupervised anomaly detection using deep learning frameworks (PyTorch). Following a review of current methodologies, a deep learning model (e.g., Autoencoder) is to be deployed to detect subtle telemetry deviations. Furthermore, the objective extends beyond raw mathematical score calculation to map detected anomalies to clear, non-ambiguous diagnostic labels for human interpretability.
 
-    \item \textbf{Visualization and Monitoring Layer:} 
+    \item \textbf{Visualisation and Monitoring Layer:} 
     To present actionable insights to operational staff, telemetry and anomaly scores are to be persisted in QuestDB\cite{questdb}, a high-performance time-series database. Grafana\cite{grafana} dashboards then query QuestDB to display real-time metrics, system health status, and historical anomaly alerts.
 \end{enumerate}
 
@@ -94,19 +94,17 @@ This project is carried out in collaboration with EDAG Engineering Group.
 As an international engineering service provider for the automotive and manufacturing industries, EDAG actively develops cutting-edge Industry 4.0 solutions. 
 Developing this project during an internship at EDAG provides direct insight into real-world industrial environments, system requirements, and deployment constraints. 
 %Review: Dazu würde ich noch mehr schreiben. Kann dir die Infos dazu aber auch nicht liefern%
-Specifically, this work contributes to the \textbf{Metys} project \cite{edagMetys}, an initiative aimed at optimizing software development and smart production workflows.
+Specifically, this work contributes to the \textbf{Metys} project \cite{edagMetys}, an initiative aimed at optimising software development and smart production workflows.
 
 \section{Scope and Limitations}
 The scope of this project encompasses the end-to-end design and implementation of a real-time anomaly detection system for Autonomous Guided Vehicles (AGVs) and Autonomous Mobile Robots (AMRs). 
 
-It is important to emphasize that this work does not focus on prescribing automated corrective actions or actively preventing anomalies; rather, it is restricted to their detection and operational visualization. Consequently, determining the appropriate mitigation strategies remains at the discretion of the end user or plant operator.
+It is important to emphasise that this work does not focus on prescribing automated corrective actions or actively preventing anomalies; rather, it is restricted to their detection and operational visualisation. Consequently, determining the appropriate mitigation strategies remains at the discretion of the end user or plant operator.
 
 Furthermore, the operational scope of this project is subject to several specific constraints and limitations:
 
 \begin{itemize}
-    \item \textbf{Industrial Environment Constraints:} The development process was conducted in close collaboration with an industrial partner. While this provided access to real-world operational contexts and expert technical support, it also imposed fixed technical requirements. Specifically, non-functional constraints—such as adhering to the VDA 5050 protocol standard \cite{vda5050standard}—were mandatory to ensure seamless integration into the target industrial platform \cite{edagMetys}.
-    
-    \item \textbf{Dependency on Simulated Telemetry and Anomaly Data:} Due to the unavailability of physical robot fleets for continuous data acquisition, the Machine Learning models are trained exclusively on telemetry generated by simulated AGV/AMR fleets. Consequently, the model may struggle to fully generalize to the complex stochastic behavior inherent to physical production environments. Furthermore, because real failure logs were unavailable, performance evaluation is conducted using synthetically injected anomalies. While testing on a physical AMR platform remains a prospective goal, replicating complex mechanical and electrical anomalies on actual hardware carries significant economic and operational costs.
+    \item \textbf{Dependency on Simulated Telemetry and Anomaly Data:} Due to the unavailability of physical robot fleets for continuous data acquisition, the Machine Learning models are trained exclusively on telemetry generated by simulated AGV/AMR fleets. Consequently, the model may struggle to fully generalise to the complex stochastic behaviour inherent to physical production environments. Furthermore, because real failure logs were unavailable, performance evaluation is conducted using synthetically injected anomalies. While testing on a physical AMR platform remains a prospective goal, replicating complex mechanical and electrical anomalies on actual hardware carries significant economic and operational costs.
     
     \item \textbf{Context Sensitivity and False Positives:} Unsupervised Machine Learning models rely on establishing a nominal baseline from the assets' operational telemetry. Consequently, any valid operational state or contextual change omitted from the training dataset—such as an unseen payload weight being transported or an unfamiliar speed setting—will inevitably be misclassified as an anomaly during inference, resulting in false positives.
     
@@ -118,10 +116,10 @@ Furthermore, the operational scope of this project is subject to several specifi
 \section{Document structure}
 \label{sec:document_structure}
 
-This document is organized into eight main chapters, including this introductory chapter, followed by three supplementary appendices that provide practical guides for system deployment and operation, together with the deployment files and the simulator specification:
+This document is organised into eight main chapters, including this introductory chapter, followed by three supplementary appendices that provide practical guides for system deployment and operation, together with the deployment files and the simulator specification:
 
 \begin{enumerate}
-    \item \textbf{Introduction (Chapter~\ref{chap:introduction}):} Provides an overview of the industrial motivation within Industry~4.0 and autonomous mobile robotics, formalizes the overarching and specific technical objectives of the project, establishes the industrial collaboration with EDAG and the Metys project, delimits the operational scope and constraints, details the hybrid software engineering methodology (combining plan-driven design with agile Scrum sprints), and outlines the structural organization of this work.
+    \item \textbf{Introduction (Chapter~\ref{chap:introduction}):} Provides an overview of the industrial motivation within Industry~4.0 and autonomous mobile robotics, formalises the overarching and specific technical objectives of the project, establishes the industrial collaboration with EDAG and the Metys project, delimits the operational scope and constraints, details the hybrid software engineering methodology (combining plan-driven design with agile Scrum sprints), and outlines the structural organisation of this work.
     
     \item \textbf{Technologies (Chapter~\ref{chap:technologies}):} Offers a comprehensive summary of the technological stack, libraries, and frameworks employed across the development lifecycle, spanning container orchestration, edge IoT messaging protocols (MQTT and Mosquitto), distributed event streaming, Data Lakehouse technologies, and deep learning platforms.
     
@@ -135,7 +133,7 @@ This document is organized into eight main chapters, including this introductory
     
     \item \textbf{Testing and Evaluation (Chapter~\ref{chap:testing_evaluation}):} Reports a sustained run of the data pipeline. The evaluation of the detector itself remains to be written.
     
-    \item \textbf{Conclusions and Future Work (Chapter~\ref{chap:conclusions}):} The synthesis of the results is left to be written with the final evaluation. The chapter already records the future work on central authentication, encrypted communications, and a deployment on Kubernetes.
+    \item \textbf{Conclusions and Future Work (Chapter~\ref{chap:conclusions}):} The synthesis of the results is left to be written with the final evaluation. The chapter already records the future work on central authentication, encrypted communications, a deployment on Kubernetes, and a shared store for the fault label assigned in the digital twin.
     
     \item \textbf{Appendices (Appendices~\ref{app:installation_manual}, \ref{app:user_manual}, and~\ref{app:deployment}):} Contain supporting operational documentation. Appendix~\ref{app:installation_manual} (Installation Manual) details environment prerequisites and the commands that start the stack. Appendix~\ref{app:user_manual} (User Manual) explains how to watch the factory, inject a fault, read the dashboards, and promote a model. Appendix~\ref{app:deployment} reproduces the Docker Compose files and the specification used to extend the simulator.
 \end{enumerate}

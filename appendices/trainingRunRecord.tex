@@ -1,0 +1,153 @@
+% !TeX root = ../main.tex
+\chapter{Training Run Record}
+\label{app:training_run_record}
+
+This appendix lists what one training run of the detector writes to MLflow. The names that identify the run are those of Table~\ref{tab:mlflow-names}. A value chosen before the fit is a parameter. A value measured by the fit is a metric. The channel token is the name in the contract: \texttt{vx}, \texttt{omega}, \texttt{battery\_voltage}, \texttt{battery\_current}, \texttt{battery\_temperature}, \texttt{motor\_current}, \texttt{motor\_temperature}, and \texttt{motor\_power\_w}.
+
+{\footnotesize
+\begin{longtable}{@{}
+  >{\raggedright\arraybackslash}p{2.3cm}
+  >{\raggedright\arraybackslash}p{5.5cm}
+  >{\raggedright\arraybackslash}p{6.4cm}@{}}
+\caption{Contents of one training run.}
+\label{tab:mlflow-run-record} \\
+\toprule
+\textbf{Kind} & \textbf{Key} & \textbf{What it records} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Kind} & \textbf{Key} & \textbf{What it records} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r}{\textit{Continued on the next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+Parameter & \texttt{dataset\_id} & Capture label of the run. \\
+\addlinespace
+Parameter & \texttt{iceberg\_table} & Silver table read for the fit. \\
+\addlinespace
+Parameter & \texttt{features\_count} & Number of contracted channels. \\
+\addlinespace
+Parameter & \texttt{features} & Contracted channels, in contract order. \\
+\addlinespace
+Parameter & \texttt{group\_by} & Column that keeps a window inside one vehicle. \\
+\addlinespace
+Parameter & \texttt{start\_date} & Start of the data interval, or \texttt{none}. \\
+\addlinespace
+Parameter & \texttt{end\_date} & End of the data interval, or \texttt{none}. \\
+\addlinespace
+Parameter & \texttt{window\_size} & Samples in one window. \\
+\addlinespace
+Parameter & \texttt{window\_step} & Step between consecutive windows. \\
+\addlinespace
+Parameter & \texttt{max\_gap\_seconds} & Largest gap allowed inside a window. \\
+\addlinespace
+Parameter & \texttt{split\_strategy} & Rule that separates training rows from validation rows. \\
+\addlinespace
+Parameter & \texttt{train\_split\_ratio} & Share of each vehicle kept for training. \\
+\addlinespace
+Parameter & \texttt{model\_type} & Cell fitted by the run. \\
+\addlinespace
+Parameter & \texttt{hidden\_size} & Hidden size of the recurrent cell. \\
+\addlinespace
+Parameter & \texttt{latent\_size} & Size of the latent state. \\
+\addlinespace
+Parameter & \texttt{num\_layers} & Number of recurrent layers. \\
+\addlinespace
+Parameter & \texttt{dropout} & Dropout applied in the network. \\
+\addlinespace
+Parameter & \texttt{parameter\_count} & Number of trainable weights. \\
+\addlinespace
+Parameter & \texttt{optimizer} & Optimiser of the fit. \\
+\addlinespace
+Parameter & \texttt{batch\_size} & Windows in one training batch. \\
+\addlinespace
+Parameter & \texttt{epochs} & Epoch cap. \\
+\addlinespace
+Parameter & \texttt{learning\_rate} & Initial learning rate. \\
+\addlinespace
+Parameter & \texttt{weight\_decay} & Weight decay of the optimiser. \\
+\addlinespace
+Parameter & \texttt{scheduler\_patience} & Epochs without improvement before the learning rate is reduced. \\
+\addlinespace
+Parameter & \texttt{scheduler\_factor} & Factor applied when the learning rate is reduced. \\
+\addlinespace
+Parameter & \texttt{early\_stopping\_patience} & Epochs without improvement before training stops. \\
+\addlinespace
+Parameter & \texttt{min\_delta} & Smallest improvement counted as progress. \\
+\addlinespace
+Parameter & \texttt{device} & Processor used for the fit. \\
+\addlinespace
+Metric & \texttt{train/loss} & Training loss of each epoch. \\
+\addlinespace
+Metric & \texttt{val/loss} & Validation loss of each epoch. \\
+\addlinespace
+Metric & \texttt{train/learning\_rate} & Learning rate of each epoch. \\
+\addlinespace
+Metric & \texttt{val/loss\_best} & Best validation loss. This is the sort key of the run. \\
+\addlinespace
+Metric & \texttt{train/epoch\_best} & Epoch of that best validation loss. \\
+\addlinespace
+Metric & \texttt{train/epoch\_stopped} & Epoch at which training stopped. \\
+\addlinespace
+Metric & \texttt{train/duration\_s} & Duration of the fit, in seconds. \\
+\addlinespace
+Metric & \texttt{data/windows\_train} & Training windows. \\
+\addlinespace
+Metric & \texttt{data/windows\_val} & Validation windows. \\
+\addlinespace
+Metric & \texttt{val/score\_mean} & Mean reconstruction error on the validation windows. \\
+\addlinespace
+Metric & \texttt{val/score\_std} & Standard deviation of that error. \\
+\addlinespace
+Metric & \texttt{val/score\_p50} & Median validation reconstruction error. \\
+\addlinespace
+Metric & \texttt{val/score\_p95} & 95th percentile of the validation reconstruction error. \\
+\addlinespace
+Metric & \texttt{val/score\_p99} & 99th percentile of the validation reconstruction error. \\
+\addlinespace
+Metric & \texttt{val/feat\_mse/}\(\langle\)channel\(\rangle\) & Mean squared error of that channel on the validation windows. \\
+\addlinespace
+Metric & \texttt{val/feat\_share/}\(\langle\)channel\(\rangle\) & Share of the validation error on that channel, as a percentage. \\
+\addlinespace
+Metric & \texttt{scenario/}\(\langle\)name\(\rangle\)\texttt{/mse} & Reconstruction error of a later scenario pass. Not required to rank the run. \\
+\addlinespace
+Metric & \texttt{scenario/}\(\langle\)name\(\rangle\)\texttt{/windows} & Windows scored in that scenario pass. \\
+\addlinespace
+Tag & \texttt{task} & \texttt{anomaly\_detection}. \\
+\addlinespace
+Tag & \texttt{model\_family} & Cell token, such as \texttt{gru}. \\
+\addlinespace
+Tag & \texttt{dataset\_id} & Same capture label as the parameter. \\
+\addlinespace
+Tag & \texttt{data\_contract\_version} & Version of the data contract used by the run. \\
+\addlinespace
+Tag & \texttt{mlflow.note.content} & Description written for the registered version. \\
+\addlinespace
+Input & \texttt{agv\_telemetry\_train} & Training windows logged as a dataset input. \\
+\addlinespace
+Input & \texttt{agv\_telemetry\_validation} & Validation windows logged as a dataset input. \\
+\addlinespace
+Artifact & \texttt{preprocessor/scaler.pkl} & Scaler fitted on the training rows. \\
+\addlinespace
+Artifact & \texttt{metadata/training\_metadata.json} & Training metadata, including the threshold baseline. \\
+\addlinespace
+Artifact & \texttt{weights/model.pt} & Weights retained from the best epoch. \\
+\addlinespace
+Artifact & \texttt{model/} & PyTorch model registered as a version of the cell. \\
+\addlinespace
+Artifact & \texttt{diagnostics/error\_percentiles.json} & Reconstruction-error percentiles. \\
+\addlinespace
+Artifact & \texttt{diagnostics/feature\_attribution.json} & Channel error on the training and validation windows. \\
+\addlinespace
+Artifact & \texttt{diagnostics/reconstruction\_error\_hist.png} & Histogram of the reconstruction error. \\
+\addlinespace
+Artifact & \texttt{diagnostics/feature\_mse\_bars.png} & Channel error of the two splits. \\
+\addlinespace
+Artifact & \texttt{diagnostics/latent\_umap.png} & Projection of the validation latent states, when that plot can be written. \\
+\addlinespace
+Artifact & \texttt{evaluations/} & Scenario report, when a later evaluation is attached to the run. \\
+\end{longtable}
+}

@@ -2,7 +2,7 @@
 \chapter{Deployment Manifests and Simulator Specification}
 \label{app:deployment}
 
-This appendix collects the deployment files, the Telegraf bridge configuration, the QuestDB table definitions, and the specification used to extend the vehicle simulator. Chapter~\ref{chap:system_implementation} describes what those files do. The listings are the files of the prototype, copied so the manuscript can be read without the repository open beside it. Credentials in them are the local development defaults.
+This appendix collects the deployment files, the Telegraf bridge configuration, the QuestDB table definitions, one message of the \texttt{fleet-anomalies} topic, and the specification used to extend the vehicle simulator. Chapter~\ref{chap:system_implementation} describes what those files do. The listings are the files of the prototype, copied so the manuscript can be read without the repository open beside it. Credentials in them are the local development defaults.
 
 \section{Docker Compose}
 \label{sec:app_compose}
@@ -23,6 +23,8 @@ The root file includes one Compose file per subsystem, declares the bridge netwo
 
 \lstinputlisting[language=yaml,caption={MinIO},label={lst:minio-docker-compose},basicstyle=\ttfamily\footnotesize,breaklines=true]{appendices/compose/minio.yml}
 
+\lstinputlisting[language=yaml,caption={Iceberg REST catalog},label={lst:iceberg-rest-docker-compose},basicstyle=\ttfamily\footnotesize,breaklines=true]{appendices/compose/iceberg-rest.yml}
+
 \lstinputlisting[language=yaml,caption={Telemetry bridge},label={lst:telemetry-bridge-compose},basicstyle=\ttfamily\footnotesize,breaklines=true]{appendices/compose/telemetry-bridge.yml}
 
 \lstinputlisting[language=yaml,caption={QuestDB},label={lst:questdb-compose},basicstyle=\ttfamily\footnotesize,breaklines=true]{appendices/compose/questdb.yml}
@@ -37,7 +39,7 @@ The root file includes one Compose file per subsystem, declares the bridge netwo
 
 \lstinputlisting[language=yaml,caption={Digital twin},label={lst:twin-compose},basicstyle=\ttfamily\footnotesize,breaklines=true]{appendices/compose/digital-twin.yml}
 
-\lstinputlisting[language=yaml,caption={Platform portal},label={lst:portal-compose},basicstyle=\ttfamily\footnotesize,breaklines=true]{appendices/compose/platform-portal.yml}
+\lstinputlisting[language=yaml,caption={Health probe read by the digital twin},label={lst:portal-compose},basicstyle=\ttfamily\footnotesize,breaklines=true]{appendices/compose/platform-portal.yml}
 
 \section{Telegraf configuration}
 \label{sec:app_telegraf}
@@ -54,6 +56,17 @@ The bridge in Section~\ref{subsec:telegraf_integration} is configured by this fi
 \lstinputlisting[language=SQL,caption={QuestDB table \texttt{fleet\_features}},label={lst:fleet-features-sql},basicstyle=\ttfamily\footnotesize,breaklines=true]{appendices/schema/fleet_features.sql}
 
 \lstinputlisting[language=SQL,caption={QuestDB table \texttt{fleet\_anomalies}},label={lst:fleet-anomalies-sql},basicstyle=\ttfamily\footnotesize,breaklines=true]{appendices/schema/fleet_anomalies.sql}
+
+\section{A message on \texttt{fleet-anomalies}}
+\label{sec:app_fleet_anomalies_message}
+
+The inference job publishes one JSON record per scored window. The Kafka key is the vehicle, \texttt{manufacturer:serialNumber}. Listing~\ref{lst:fleet-anomalies-message} is one record read from that topic. The same fields are the columns of the Gold table and of the QuestDB table in Listing~\ref{lst:fleet-anomalies-sql}.
+
+\texttt{window\_start} and \texttt{window\_end} bound the scored window. \texttt{model\_name} and \texttt{model\_version} are the production version that scored it. \texttt{anomaly\_score} is the reconstruction error of the window. \texttt{warning\_threshold} and \texttt{anomaly\_threshold} are the two levels of that version, loaded with the model and not estimated again on the stream. \texttt{classification} is \texttt{NORMAL} when the score is at or below the warning threshold, \texttt{SUSPICIOUS} when it is above the warning threshold and at or below the anomaly threshold, and \texttt{ANOMALY} when it is above the anomaly threshold. In the record below the score is \(0.0128\), which is below the warning threshold of \(0.065\), so the class is \texttt{NORMAL}.
+
+Each \texttt{feat\_share\_} field is the part of that window error that belongs to one contracted channel. The eight shares are published on every record, including a normal one. They are rounded to four decimal places, so their sum may differ from one by a ten-thousandth. A larger share means that channel contributed more of the reconstruction error. It does not, by itself, name a fault.
+
+\lstinputlisting[language=json,caption={One \texttt{fleet-anomalies} record},label={lst:fleet-anomalies-message},basicstyle=\ttfamily\footnotesize,breaklines=true]{appendices/schema/fleet_anomalies_message.json}
 
 \section{Specification used to extend the simulator}
 \label{app:simulator_prompt}

@@ -2,18 +2,18 @@
 \chapter{State of the Art}
 \label{chap:state_of_the_art}
 
-Developing an end-to-end predictive maintenance system for fleets of Autonomous Guided Vehicles (AGVs) and Autonomous Mobile Robots (AMRs) requires synthesizing research from two core domains: deep learning-based anomaly detection and scalable real-time data engineering.
-While machine learning algorithms provide the analytical capacity to identify subtle operational degradation in multivariate sensor streams, their practical viability in industrial cyber-physical systems relies entirely on a robust streaming infrastructure capable of ingesting, transforming, and persisting high-frequency telemetry with low latency and transactional reliability \cite{mohna2024medallion}.
+Developing an end-to-end predictive maintenance system for fleets of Autonomous Guided Vehicles (AGVs) and Autonomous Mobile Robots (AMRs) requires synthesising research from two core domains: deep learning-based anomaly detection and scalable real-time data engineering.
+While machine learning algorithms provide the analytical capacity to identify subtle operational degradation in multivariate sensor streams, their practical viability in industrial cyber-physical systems relies entirely on a robust streaming infrastructure capable of ingesting, transforming, and persisting high-frequency telemetry with low latency and transactional reliability.
 This chapter reviews the theoretical foundations and current literature supporting both pillars.
 Section~\ref{sec:anomaly-taxonomy} examines the taxonomy of deep anomaly detection methodologies, motivating the selection of Gated Recurrent Unit Autoencoders (GRU-AE).
-Section~\ref{sec:data-pipeline-lakehouse} explores physics-informed synthetic data generation, scalable stream ingestion architectures, event-driven decoupling, the Data Lakehouse paradigm structured via the Medallion architecture, and high-performance time-series persistence for real-time operational monitoring \cite{mohna2024medallion}.
+Section~\ref{sec:data-pipeline-lakehouse} explores physics-informed synthetic data generation, scalable stream ingestion architectures, event-driven decoupling, the Data Lakehouse paradigm structured via the Medallion architecture, and high-performance time-series persistence for real-time operational monitoring.
 
 
 \section{Taxonomy of Anomaly Detection Approaches for Industrial Telemetry}
 \label{sec:anomaly-taxonomy}
 
 Developing a practical anomaly detection engine for AGV and AMR fleets requires a clear understanding of the main design axes that govern algorithmic choice.
-Rather than adopting a purely representation-learning taxonomy \cite{pang2021deep}, this section organises the literature along three orthogonal dimensions that directly map onto the characteristics of industrial telemetry: (i)~the availability of labelled data (supervised, unsupervised and semi-supervised paradigms), (ii)~the treatment of sensor variables (univariate versus multivariate modelling), and (iii)~the handling of temporal structure (static versus sequential models).
+This section organises the literature along three orthogonal dimensions that directly map onto the characteristics of industrial telemetry: (i)~the availability of labelled data (supervised, unsupervised and semi-supervised paradigms), (ii)~the treatment of sensor variables (univariate versus multivariate modelling), and (iii)~the handling of temporal structure (static versus sequential models).
 This problem-oriented classification provides a more transparent rationale for the methodological decisions taken in the present work.
 
 \subsection{Supervised, Unsupervised and Semi-supervised Paradigms}
@@ -91,7 +91,7 @@ Table~\ref{tab:candidate-models} summarises representative models that satisfy a
 \midrule
 LSTM / GRU Autoencoders & OmniAnomaly \cite{su2019omnianomaly}, InterFusion \cite{shen2021interfusion} & Strong temporal modelling, channel-wise residual interpretability, moderate computational cost \\
 Variational Recurrent models & OmniAnomaly, InterFusion & Probabilistic reconstruction, good uncertainty handling \\
-Temporal Convolutional Networks (TCN) & MAD-TCN \cite{dan2026madtcn} & Parallelisable, long receptive fields, less natural residual attribution \\
+Temporal Convolutional Networks (TCN) & MAD-TCN \cite{Yu2024} & Parallelisable, long receptive fields, less natural residual attribution \\
 Transformer-based & Anomaly Transformer \cite{xu2022anomaly} & Excellent long-range dependencies, higher computational cost and latency \\
 State-Space Models (SSMs) & MambaAD \cite{qin2025mambaad} & Linear-time sequence modelling, strong long-range capacity, emerging in industrial applications \\
 \bottomrule
@@ -124,7 +124,7 @@ This subsection provides a concise explanation of its internal structure.
 An autoencoder is a neural network trained to reconstruct its own input.
 It consists of two parts:
 \begin{itemize}
-    \item an \textbf{encoder} that compresses the input into a lower-dimensional latent representation, and
+    \item an \textbf{encoder} that compresses the input into a lower-dimensional latent representation.
     \item a \textbf{decoder} that attempts to recover the original input from that latent representation.
 \end{itemize}
 When the model is trained exclusively on nominal data, it learns to reconstruct normal patterns with low error.
@@ -134,31 +134,21 @@ Because industrial telemetry is sequential, the encoder and decoder are implemen
 A GRU maintains an internal hidden state that evolves over time, allowing the network to capture short- and medium-term temporal dependencies.
 
 Figure~\ref{fig:gru-ae-architecture} illustrates the overall architecture and Figure \ref{fig:gru-unit-structure} the unit GRU structure.
-A multivariate telemetry window
-\[
-\mathbf{X}_t = \bigl(\mathbf{x}_{t-T+1}, \dots, \mathbf{x}_t\bigr)^{\top} \in \mathbb{R}^{T \times M}
-\]
-is fed to the encoder GRU, which processes the sequence step by step and produces a latent representation.
-The decoder GRU then reconstructs the window, yielding \(\hat{\mathbf{X}}_t\).
+A multivariate telemetry window of $W$ samples and $F$ channels is fed to the encoder GRU, which processes the sequence step by step and produces a latent representation.
+The decoder GRU then reconstructs the window, yielding \(\hat{\mathbf{X}}\).
 The difference between the original and reconstructed signals forms the basis for anomaly scoring (detailed in the next subsection).
 
 \begin{figure}[htbp]
     \centering
-    % Placeholder: insert architecture diagram here
-    % Recommended content: input window → Encoder GRU → latent space → Decoder GRU → reconstruction
-    % + arrow indicating reconstruction error
     \includegraphics[width=1\linewidth]{GRU_Autoencoder_refined_English.drawio.png}
-    \caption{Schematic architecture of the Gated Recurrent Unit Autoencoder (GRU-AE). A multivariate telemetry window is encoded by a GRU into a latent representation and subsequently reconstructed by a second GRU. The reconstruction residual is used for anomaly detection and channel-level attribution.}
+    \caption{Schematic architecture of the Gated Recurrent Unit Autoencoder (GRU-AE). A multivariate telemetry window is encoded by a GRU into a latent representation and subsequently reconstructed by a second GRU. The reconstruction residual is used for anomaly detection and channel-level attribution. The diagram shows the generic GRU-AE scheme; the width of the window, the number of channels and the size of the latent vector trained in this work are given in Section~\ref{subsec:ml-training-implementation}.}
     \label{fig:gru-ae-architecture}
 \end{figure}
 
 \begin{figure}[htbp]
     \centering
-    % Placeholder: insert architecture diagram here
-    % Recommended content: input window → Encoder GRU → latent space → Decoder GRU → reconstruction
-    % + arrow indicating reconstruction error
     \includegraphics[width=1\linewidth]{Gated_Recurrent_Unit.png}
-    \caption{Figure X. Structure of a Gated Recurrent Unit (GRU). Source: fdeloche (2017), Wikimedia Commons, licensed under CC BY-SA 4.0.}
+    \caption{Structure of a Gated Recurrent Unit (GRU). Source: fdeloche (2017), Wikimedia Commons, licensed under CC BY-SA 4.0.}
     \label{fig:gru-unit-structure}
 \end{figure}
 
@@ -167,33 +157,34 @@ This design offers a favourable balance between temporal modelling power, comput
 \subsection{Root-Cause Analysis and Explainability in Cyber-Physical Telemetry}
 \label{subsec:rca-xai}
 
-While deep autoencoding architectures effectively identify temporal deviations in high-dimensional telemetry, a scalar anomaly score alone offers limited operational value to maintenance technicians \cite{su2019omnianomaly, shen2021interfusion}.
-In industrial predictive maintenance, detection must be accompanied by Root-Cause Analysis (RCA) mechanisms that help isolate the most affected subsystems.
+While deep autoencoding architectures effectively identify temporal deviations in high-dimensional telemetry, a scalar anomaly score alone offers limited operational value to maintenance technicians \cite{su2019omnianomaly, shen2021interfusion}: knowing that an anomaly is present, without knowing the fault or the parts involved, contributes little to resolving it.
+In industrial predictive maintenance, detection must therefore be accompanied by Root-Cause Analysis (RCA).
 
-Reconstruction-based models address this need through channel-level residual decomposition.
-Let $\mathbf{x}_t = (x_{t,1}, \dots, x_{t,M})^{\top} \in \mathbb{R}^{M}$ denote the telemetry vector at time $t$ and $\hat{\mathbf{x}}_t$ its reconstruction.
+Reconstruction-based models provide part of the missing context: their reconstruction is produced channel by channel, so the residual admits a channel-level decomposition.
+Let $\mathbf{x}_t = (x_{t,1}, \dots, x_{t,F})^{\top} \in \mathbb{R}^{F}$ denote the telemetry vector at time $t$, with one entry per channel, and $\hat{\mathbf{x}}_t$ its reconstruction.
 The per-channel reconstruction error is defined as
 \begin{equation}
-    e_{t,m} = \bigl(x_{t,m} - \hat{x}_{t,m}\bigr)^{2}, \qquad m = 1, \dots, M,
+    e_{t,f} = \bigl(x_{t,f} - \hat{x}_{t,f}\bigr)^{2}, \qquad f = 1, \dots, F,
     \label{eq:channel_residual_error}
 \end{equation}
 and the total residual decomposes exactly as
 \begin{equation}
-    \lVert\mathbf{x}_t - \hat{\mathbf{x}}_t\rVert_{2}^{2} = \sum_{m=1}^{M} e_{t,m}.
+    \lVert\mathbf{x}_t - \hat{\mathbf{x}}_t\rVert_{2}^{2} = \sum_{f=1}^{F} e_{t,f}.
     \label{eq:total_residual_decomposition}
 \end{equation}
 An observation is declared anomalous when the total residual exceeds a threshold $\tau$ calibrated on nominal data:
 \begin{equation}
-    a_t = \mathbb{I}\!\Bigl[\sum_{m=1}^{M} e_{t,m} > \tau\Bigr].
+    a_t = \mathbb{I}\!\Bigl[\sum_{f=1}^{F} e_{t,f} > \tau\Bigr],
     \label{eq:anomaly_indicator}
 \end{equation}
+where $\mathbb{I}[\cdot]$ denotes the indicator function, equal to one when the enclosed condition holds and to zero otherwise.
 
-By ranking the individual contributions $e_{t,m}$, the system provides immediate variable-level attribution.
+By ranking the individual contributions $e_{t,f}$, the system provides immediate variable-level attribution.
 For example, simultaneous elevations in motor temperature and current residuals typically indicate electromechanical friction or overload, whereas an isolated deviation in battery state-of-charge points toward cell degradation.
 Mapping these residual signatures to domain-specific rules converts the continuous model outputs into actionable diagnostic labels.
 
 It should be noted that residual decomposition yields a form of local attribution rather than a full causal analysis.
-In complex multi-fault scenarios, complementary techniques may be required; nevertheless, channel-wise residuals remain one of the most practical and computationally efficient explainability mechanisms available for real-time industrial telemetry.
+In complex multi-fault scenarios, complementary techniques may be required.
 
 \section{Scalable Real-Time Telemetry Pipelines and Data Lakehouse Architecture}
 \label{sec:data-pipeline-lakehouse}
@@ -216,8 +207,8 @@ Such infrastructure can facilitate reproducible testing of telemetry ingestion p
 Despite the benefits of synthetic telemetry, models trained exclusively on simulated data may experience performance degradation when deployed on physical robots due to the \textit{sim-to-real domain gap}, which arises from differences in sensor noise, vehicle dynamics, and operating conditions.
 Combining synthetic and real-world data can help improve model performance under certain conditions \cite{sensors2024synthetic}.
 
-Several techniques could mitigate this gap, including fine-tuning a pretrained GRU autoencoder on real-world telemetry, recalibrating reconstruction error thresholds, and applying domain adaptation methods such as Domain-Adversarial Neural Networks (DANN) \cite{wang2023}.
-These approaches could help adapt learned temporal representations to real industrial environments while reducing the amount of labeled real-world data required.
+Several techniques could mitigate this gap, including fine-tuning a pretrained GRU autoencoder on real-world telemetry, recalibrating reconstruction error thresholds, and applying domain adaptation methods such as Domain-Adversarial Neural Networks (DANN)\cite{mccourt2024digital}.
+These approaches could help adapt learned temporal representations to real industrial environments while reducing the amount of labelled real-world data required.
 
 Due to time and computational hardware limitations, these techniques are not implemented or experimentally evaluated in this project.
 Instead, they are discussed as potential directions for future work towards deploying the proposed anomaly detection system in real-world industrial environments.
@@ -225,7 +216,7 @@ Instead, they are discussed as potential directions for future work towards depl
 \subsection{Real-Time Stream Ingestion and Decoupled Messaging Layer}
 
 To manage the continuous telemetry streams emitted by industrial AGVs, modern cyber-physical infrastructures decouple data ingestion from analytical processing using event-driven broker architectures.
-Protocols such as VDA 5050 standardize state and order exchanges via Message Queuing Telemetry Transport (MQTT) over wireless networks \cite{vda5050standard, franke2023vda}.
+Protocols such as VDA 5050 standardise state and order exchanges via Message Queuing Telemetry Transport (MQTT) over wireless networks \cite{vda5050standard, franke2023vda}.
 As fleet sizes increase and robots transmit telemetry at frequent intervals, the resulting volume of concurrent messages requires scalable streaming infrastructures capable of handling high data rates, backpressure, and bursty traffic.
 
 Distributed stream-processing engines (e.g., Apache Spark Structured Streaming) can ingest raw MQTT payloads, perform schema validation, append ingestion metadata, and cleanse malformed records in near real-time.
@@ -235,7 +226,7 @@ The processed stream is then published to high-performance event brokers (e.g., 
 
 To provide structured, highly performant access to historical telemetry without incurring the costs of proprietary data warehouses, the system adopts a \textbf{Data Lakehouse} paradigm.
 This hybrid model superimposes DBMS-like ACID transactions, schema enforcement, and versioning over low-cost object repositories (S3-compatible storage).
-Data persistence is structured according to the \textbf{Medallion Architecture}, which organizes data into progressive refinement tiers \cite{mohna2024medallion}:
+Data persistence is structured according to the \textbf{Medallion Architecture}, which organises data into progressive refinement tiers \cite{mohna2024medallion}:
 
 \begin{enumerate}
     \item \textbf{Bronze Layer (Raw Telemetry Ingestion):}
@@ -253,17 +244,17 @@ Data persistence is structured according to the \textbf{Medallion Architecture},
 
 \subsection{Transactional Table Management and Partitioning with Apache Iceberg}
 
-In a Data Lakehouse architecture, managing growing telemetry datasets requires consistent table updates and efficient data organization.
+In a Data Lakehouse architecture, managing growing telemetry datasets requires consistent table updates and efficient data organisation.
 Apache Iceberg addresses these requirements through snapshot-based table management and flexible partitioning.
 
 Snapshots provide a consistent view of a table at a given point in time, allowing analytical queries to access committed data while new updates are being written.
 This is particularly relevant for telemetry pipelines in which data ingestion and downstream analytical processing operate concurrently.
 
-Furthermore, Iceberg supports hidden partitioning and partition evolution, allowing tables to be organized according to relevant attributes, such as event timestamps, while adapting the partitioning strategy as data volumes and query patterns change.
+Furthermore, Iceberg supports hidden partitioning and partition evolution, allowing tables to be organised according to relevant attributes, such as event timestamps, while adapting the partitioning strategy as data volumes and query patterns change.
 These capabilities can improve query efficiency and reduce the need for disruptive changes to the physical data layout \cite{icebergIncremental2026}.
 
 \subsection{High-Performance Time-Series Persistence and Operational Serving Layers}
 
 While Data Lakehouses provide cost-effective long-term persistence and batch analytics, operational decision-making demands sub-second latency for live dashboarding and alerting \cite{mohna2024medallion}.
 Consequently, live predictions and decomposed anomaly scores are mirrored into high-performance time-series databases (e.g., QuestDB).
-Optimized for column-oriented time-series indexing, QuestDB enables real-time SQL querying for operational dashboards (e.g., Grafana), completing the pipeline from continuous stream ingestion to human-interpretable predictive maintenance alerts.
+Optimised for column-oriented time-series indexing, QuestDB enables real-time SQL querying for operational dashboards (e.g., Grafana), completing the pipeline from continuous stream ingestion to human-interpretable predictive maintenance alerts.

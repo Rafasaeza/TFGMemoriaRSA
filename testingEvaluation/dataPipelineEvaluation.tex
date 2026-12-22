@@ -10,10 +10,10 @@ This section assesses the operational resilience, throughput stability, and reso
 \subsection{Evaluation Methodology and Workload Design}
 \label{subsec:eval_methodology}
 
-The evaluation campaign was designed to monitor the complete containerized platform over an extended multi-day lifecycle. Across the entire experimental period, the cluster operated without interruption for \textbf{62.35~hours (2.6~days)}---spanning from the first message published on 2026-11-09 at 17:29:29 UTC to 2026-11-12 at 07:50:17 UTC.
+The evaluation campaign was designed to monitor the complete containerised platform over an extended multi-day lifecycle. Across the entire experimental period, the cluster operated without interruption for \textbf{62.35~hours (2.6~days)}---spanning from the first message published on 2026-11-09 at 17:29:29 UTC to 2026-11-12 at 07:50:17 UTC.
 
 \paragraph{Synthetic Industrial Workload.}
-The streaming workload was continuously produced by a simulated fleet of 5 mobile industrial robots (AGVs/AMRs) operating with the electromechanical vehicle simulator described in Section~\ref{sec:source_system_simulation}. Each simulated robot published state messages over MQTT at a constant frequency of 1~Hz (totaling a continuous platform ingestion rate of 5~messages/second). Messages traveled through the Eclipse Mosquitto broker, were bridged by Telegraf into the Redpanda \texttt{fleet-vda5050-state} topic, transformed in real time by Apache Spark Structured Streaming, persisted into the Apache Iceberg lakehouse on MinIO S3, and ingested into QuestDB for real-time dashboard visualization. The QuestDB sink measured in the tables of this section was the Kafka Connect service \texttt{questdb-kafka-connect}. The deployment in Section~\ref{sec:questdb-implementation} has since replaced that service with the Telegraf bridge, so those memory figures describe the connector that was running, not the process that now performs the write.
+The streaming workload was continuously produced by a simulated fleet of 5 mobile industrial robots (AGVs/AMRs) operating with the electromechanical vehicle simulator described in Section~\ref{sec:source_system_simulation}. Each simulated robot published state messages over MQTT at a constant frequency of 1~Hz (totaling a continuous platform ingestion rate of 5~messages/second). Messages traveled through the Eclipse Mosquitto broker, were bridged by Telegraf into the Redpanda \texttt{fleet-vda5050-state} topic, transformed in real time by Apache Spark Structured Streaming, persisted into the Apache Iceberg lakehouse on MinIO S3, and ingested into QuestDB for real-time dashboard visualisation. The QuestDB sink measured in the tables of this section was the Kafka Connect service \texttt{questdb-kafka-connect}. The deployment in Section~\ref{sec:questdb-implementation} has since replaced that service with the Telegraf bridge, so those memory figures describe the connector that was running, not the process that now performs the write.
 
 \paragraph{Unattended Overnight Soak Monitoring Protocol.}
 To eliminate artificial interference caused by interactive desktop usage and operator queries, the empirical auditing sessions were conducted during unattended overnight windows when the workstation was left dedicated entirely to continuous ingestion:
@@ -22,7 +22,7 @@ To eliminate artificial interference caused by interactive desktop usage and ope
     \item \textbf{Phase~2 (Days~2--3 Extended Validation Soak, 38.86~Hours):} Following daytime root-cause analysis and hardening deployment, an extended multi-day overnight soak test was launched (from 2026-11-10 17:59:59 to 2026-11-12 08:49:44 UTC, $N = 4,450$ snapshots). This phase monitored the hardened platform continuously across two consecutive nights and the intervening day to confirm asymptotic steady-state stability.
 \end{enumerate}
 
-Throughout both sessions, an automated background daemon captured discrete \texttt{docker stats} snapshots every 30~seconds across all 11 containerized services, recording CPU utilization, resident set size (RSS) memory, network I/O, block I/O, and thread counts.
+Throughout both sessions, an automated background daemon captured discrete \texttt{docker stats} snapshots every 30~seconds across all 11 containerised services, recording CPU utilisation, resident set size (RSS) memory, network I/O, block I/O, and thread counts.
 
 %======================================================================
 \subsection{Phase 1: Baseline Soak Test and Bottleneck Discovery (Day 1)}
@@ -38,12 +38,12 @@ During the 14.30-hour initial run, the platform achieved 100\% service availabil
 \end{equation}
 These streaming metrics quantify consumer lag by tracking the offset difference between the latest message published to the broker and the offset committed by Spark. A zero value across the entire soak test proves that micro-batches were processed instantaneously upon arrival without latency drift.
 
-Table~\ref{tab:pipeline_perf_metrics_phase1} details the container resource utilization recorded across the 14.30-hour baseline execution.
+Table~\ref{tab:pipeline_perf_metrics_phase1} details the container resource utilisation recorded across the 14.30-hour baseline execution.
 
 \begin{table}[htbp]
 \centering
 \scriptsize
-\caption{Container Resource Utilization and Memory Drift (Phase 1: Day 1 Baseline Soak Test)}
+\caption{Container Resource Utilisation and Memory Drift (Phase 1: Day 1 Baseline Soak Test)}
 \label{tab:pipeline_perf_metrics_phase1}
 \vspace{0.2cm}
 \resizebox{\textwidth}{!}{
@@ -51,15 +51,15 @@ Table~\ref{tab:pipeline_perf_metrics_phase1} details the container resource util
 \toprule
 \textbf{Service / Container} & \textbf{CPU$_{\text{avg}}$} & \textbf{CPU$_{\text{max}}$} & \textbf{MEM$_{\text{avg}}$} & \textbf{MEM$_{\text{max}}$} & \textbf{MEM$_{\text{Start}}$} & \textbf{MEM$_{\text{End}}$} & \textbf{$\Delta$ MEM} & \textbf{Observed Trend} \\
 \midrule
-\texttt{spark-fleet-features}     & 24.3\% & 131.9\% & 2.1 GiB & 3.1 GiB & 2.9 GiB & 1.7 GiB & -1.2 GiB & Stabilized (GC) \\
-\texttt{spark-vda5050-state}      &  2.5\% &  48.5\% & 1.6 GiB & 2.1 GiB & 2.1 GiB & 1.3 GiB & -767 MiB & Stabilized (GC) \\
+\texttt{spark-fleet-features}     & 24.3\% & 131.9\% & 2.1 GiB & 3.1 GiB & 2.9 GiB & 1.7 GiB & -1.2 GiB & Stabilised (GC) \\
+\texttt{spark-vda5050-state}      &  2.5\% &  48.5\% & 1.6 GiB & 2.1 GiB & 2.1 GiB & 1.3 GiB & -767 MiB & Stabilised (GC) \\
 \texttt{questdb}                  & 12.8\% &  27.2\% & 569 MiB & 741 MiB & 711 MiB & 425 MiB & -287 MiB & Decreased (Stable) \\
-\texttt{redpanda}                 &  1.3\% &   9.1\% & 1.8 GiB & 2.1 GiB & 1.9 GiB & 1.4 GiB & -515 MiB & Stabilized \\
+\texttt{redpanda}                 &  1.3\% &   9.1\% & 1.8 GiB & 2.1 GiB & 1.9 GiB & 1.4 GiB & -515 MiB & Stabilised \\
 \texttt{minio}                    &  5.8\% &  33.2\% & 1.2 GiB & 2.1 GiB & 400 MiB & 2.0 GiB & \textbf{+1.6 GiB} & \textbf{+406\% (Metadata Cache)} \\
-\texttt{questdb-kafka-connect}    &  0.9\% &  15.2\% & 581 MiB & 939 MiB & 616 MiB & 476 MiB & -141 MiB & Stabilized \\
+\texttt{questdb-kafka-connect}    &  0.9\% &  15.2\% & 581 MiB & 939 MiB & 616 MiB & 476 MiB & -141 MiB & Stabilised \\
 \texttt{grafana}                  &  0.6\% &   6.3\% & 150 MiB & 173 MiB & 150 MiB & 148 MiB &   -1 MiB & Flat \\
 \texttt{simulator} (Rust AGV)     &  0.5\% &   1.1\% & 6.1 MiB & 6.7 MiB & 4.2 MiB & 6.3 MiB &   +2 MiB & Negligible (Flat) \\
-\texttt{telegraf}                 &  0.2\% &   1.5\% &  60 MiB & 107 MiB &  72 MiB &  44 MiB &  -28 MiB & Stabilized \\
+\texttt{telegraf}                 &  0.2\% &   1.5\% &  60 MiB & 107 MiB &  72 MiB &  44 MiB &  -28 MiB & Stabilised \\
 \texttt{mosquitto}                &  0.5\% &   5.9\% & 6.9 MiB &  12 MiB & 7.9 MiB & 6.4 MiB &   -1 MiB & Flat \\
 \texttt{sim-control-panel}        &  0.1\% &   0.2\% &  27 MiB &  28 MiB &  25 MiB &  26 MiB &   +1 MiB & Flat \\
 \bottomrule
@@ -115,7 +115,7 @@ While computational streaming components behaved stably, post-test inspection re
     \addlegendentry{QuestDB (Zero-GC Columnar Engine)}
 \end{axis}
 \end{tikzpicture}
-\caption{Evolution of memory footprint during the Phase~1 baseline soak test. While Spark, Redpanda, and QuestDB stabilized downward, MinIO exhibited runaway monotonic growth due to accumulating Iceberg metadata indices.}
+\caption{Evolution of memory footprint during the Phase~1 baseline soak test. While Spark, Redpanda, and QuestDB stabilised downward, MinIO exhibited runaway monotonic growth due to accumulating Iceberg metadata indices.}
 \label{fig:pipeline_memory_drift_phase1}
 \end{figure}
 
@@ -131,14 +131,14 @@ In Apache Iceberg, every streaming micro-batch commit generates a new metadata v
     \item Mid-test version ($v_{10000}$): 8.3~MB.
     \item End-of-night version ($v_{17650}$): 15.0~MB.
 \end{itemize}
-With micro-batches executing every 3~seconds, Spark was serializing and transmitting a 15~MB JSON file to MinIO every 3~seconds. This inflated Spark commit latency from 180~ms to 3--5~seconds, saturated network I/O, and forced the MinIO daemon to retain massive inode structures and bloom filters in RAM, explaining the observed 2.07~GiB memory drift.
+With micro-batches executing every 3~seconds, Spark was serialising and transmitting a 15~MB JSON file to MinIO every 3~seconds. This inflated Spark commit latency from 180~ms to 3--5~seconds, saturated network I/O, and forced the MinIO daemon to retain massive inode structures and bloom filters in RAM, explaining the observed 2.07~GiB memory drift.
 
 Furthermore, executing standard maintenance via \texttt{CALL expire\_snapshots} only deleted orphaned Parquet data files; table-level metadata JSON files were permanently preserved as audit artifacts under default table properties.
 
 \paragraph{Remediation Strategy: Table Property Hardening and Smart Watcher.}
 To eliminate this vulnerability permanently, a two-pronged architectural remediation was implemented:
 \begin{enumerate}
-    \item \textbf{Iceberg Table Schema Properties:} The DDL definitions in \texttt{src/schemas/fleet\_features.py} and \texttt{src/schemas/vda5050\_state.py} were injected with automatic commit-time pruning:
+    \item \textbf{Iceberg Table Properties:} The table properties now live in the shared DDL block of \texttt{src/utils/iceberg.py}, so Bronze, Silver and Gold are created with the same automatic commit-time pruning:
     \begin{itemize}
         \item \texttt{'write.metadata.delete-after-commit.enabled' = 'true'}: Instructs Spark to automatically purge obsolete metadata files synchronously upon committing new snapshots.
         \item \texttt{'write.metadata.previous-versions-max' = '100'}: Restricts the retained metadata history to the 100 most recent version files, providing an adequate optimistic concurrency validation window for maintenance tasks while bounding metadata history below 1.5~MB.
@@ -146,7 +146,7 @@ To eliminate this vulnerability permanently, a two-pronged architectural remedia
     \item \textbf{Decoupled Smart Maintenance Watcher Daemon:} An autonomous background service (\texttt{maintenance\_watcher.py}) was deployed to monitor MinIO S3 metadata via lightweight HTTP requests (without instantiating a heavy Spark JVM). Whenever accumulated snapshots breach 600 or metadata size exceeds 500~KB, the daemon executes an isolated \texttt{spark-submit} maintenance job to compact Parquet files and expire snapshots, fully releasing its memory upon task completion.
 \end{enumerate}
 
-Following an initial administrative purge of historical orphan metadata, the immediate impact of the hardening configuration is summarized in Table~\ref{tab:pipeline_remediation}.
+Following an initial administrative purge of historical orphan metadata, the immediate impact of the hardening configuration is summarised in Table~\ref{tab:pipeline_remediation}.
 
 \begin{table}[htbp]
 \centering
@@ -179,16 +179,16 @@ The objective of Phase~2 was to conduct an extended multi-day soak test spanning
 The Phase~2 soak test executed autonomously for \textbf{38.86~hours} (from 2026-11-10 17:59:59 to 2026-11-12 08:49:44 UTC), logging $N = 4,450$ discrete measurement snapshots. Combined with the baseline run and daytime operation, the cluster achieved \textbf{62.35~hours of uninterrupted streaming}:
 \begin{itemize}
     \item \textbf{Milestone Ingestion Scale:} Total records persisted into QuestDB exceeded \textbf{1,026,060 rows} (> 1 million events) spanning from 2026-11-09 to 2026-11-12 with zero dropped messages and zero streaming lag ($\text{avgOffsetsBehindLatest} = 0.0$).
-    \item \textbf{Autonomous Compaction Performance:} The background maintenance watcher daemon triggered exactly \textbf{87 consecutive optimization cycles} across the 39-hour run (activating punctually every $\sim30$~minutes at 600 snapshots). Each cycle executed in an average of 26.2~seconds with exit code 0.
+    \item \textbf{Autonomous Compaction Performance:} The background maintenance watcher daemon triggered exactly \textbf{87 consecutive optimisation cycles} across the 39-hour run (activating punctually every $\sim30$~minutes at 600 snapshots). Each cycle executed in an average of 26.2~seconds with exit code 0.
     \item \textbf{Bounded Storage Verification:} Total lakehouse storage on MinIO S3 concluded at only \textbf{70 MiB} across 1,073 objects (compared to 128 GiB and 61,000 files in Phase~1), definitively proving that storage consumption is permanently bounded.
 \end{itemize}
 
-Table~\ref{tab:pipeline_perf_metrics_phase2} details container resource utilization across the extended 38.86-hour execution.
+Table~\ref{tab:pipeline_perf_metrics_phase2} details container resource utilisation across the extended 38.86-hour execution.
 
 \begin{table}[htbp]
 \centering
 \scriptsize
-\caption{Container Resource Utilization and Memory Drift (Phase 2: Days 2--3 Extended 38.9-Hour Soak Test)}
+\caption{Container Resource Utilisation and Memory Drift (Phase 2: Days 2--3 Extended 38.9-Hour Soak Test)}
 \label{tab:pipeline_perf_metrics_phase2}
 \vspace{0.2cm}
 \resizebox{\textwidth}{!}{
@@ -196,8 +196,8 @@ Table~\ref{tab:pipeline_perf_metrics_phase2} details container resource utilizat
 \toprule
 \textbf{Service / Container} & \textbf{CPU$_{\text{avg}}$} & \textbf{CPU$_{\text{max}}$} & \textbf{MEM$_{\text{avg}}$} & \textbf{MEM$_{\text{max}}$} & \textbf{MEM$_{\text{Start}}$} & \textbf{MEM$_{\text{End}}$} & \textbf{$\Delta$ MEM} & \textbf{Observed Trend} \\
 \midrule
-\texttt{spark-fleet-features}     & 14.3\% & 109.6\% & 2.2 GiB & 2.4 GiB & 2.2 GiB & 2.1 GiB & -160 MiB & Stabilized (-7\% GC) \\
-\texttt{spark-vda5050-state}      &  2.4\% &  58.0\% & 1.5 GiB & 1.5 GiB & 1.4 GiB & 1.5 GiB & +140 MiB & Stabilized (GC) \\
+\texttt{spark-fleet-features}     & 14.3\% & 109.6\% & 2.2 GiB & 2.4 GiB & 2.2 GiB & 2.1 GiB & -160 MiB & Stabilised (-7\% GC) \\
+\texttt{spark-vda5050-state}      &  2.4\% &  58.0\% & 1.5 GiB & 1.5 GiB & 1.4 GiB & 1.5 GiB & +140 MiB & Stabilised (GC) \\
 \texttt{questdb}                  & 17.5\% & 138.5\% & 1.5 GiB & 1.6 GiB & 1.5 GiB & 1.6 GiB &  +88 MiB & Stable (mmap cache) \\
 \texttt{redpanda}                 &  1.2\% &   9.2\% & 2.4 GiB & 3.1 GiB & 1.7 GiB & 3.1 GiB & +1.4 GiB & Bounded (Seastar Pool) \\
 \texttt{minio}                    &  4.1\% & 266.3\% & 690 MiB & 808 MiB & 512 MiB & 782 MiB & +270 MiB & Plateau (Kernel Slab) \\
@@ -214,13 +214,13 @@ Table~\ref{tab:pipeline_perf_metrics_phase2} details container resource utilizat
 \end{table}
 
 \paragraph{Subsystem Memory Analysis and Asymptotic Plateau.}
-The extended multi-day observations provide conclusive empirical evidence of resource stabilization:
+The extended multi-day observations provide conclusive empirical evidence of resource stabilisation:
 \begin{itemize}
     \item \textbf{Spark Structured Streaming JVM:} The resident heap occupancy of \texttt{spark-fleet-features} displayed a net downward trend over 38.9~hours (-7\% / -160~MiB), settling at 2.1~GiB. Observable major garbage collection cycles (such as at hour 30, where resident memory dropped to 1.81~GiB before returning to baseline) confirm that the stateless transformations accumulate no long-lived references.
     \item \textbf{MinIO S3 Storage:} MinIO resident memory entered a strictly bounded asymptotic plateau at $\sim0.72$~GiB (741~MiB), oscillating between 0.66~GiB and 0.75~GiB for more than 25 consecutive hours. Low-level cgroup telemetry (\texttt{memory.stat}) revealed that MinIO's application heap accounted for only 394.7~MiB; the remaining 355.2~MiB consisted of the Linux kernel's temporary directory entry cache (\texttt{slab\_reclaimable}), which the operating system evicts dynamically under memory pressure.
-    \item \textbf{QuestDB Historian:} QuestDB maintained an essentially horizontal memory profile at $\sim1.55$~GiB (+6\% / +88~MiB drift over 39~hours). This minor increment corresponds to the operating system mapping virtual page headers (\texttt{mmap}) into memory as the database transitions across midnight to initialize new daily partition files (\texttt{PARTITION BY DAY}). Crucially, this memory footprint is strictly self-bounding and ceases expanding after the seventh operational day: with the 7-day retention policy active (\texttt{TTL 7 DAYS}), partitions older than one week are purged automatically, while the Linux page cache evicts dormant historical pages, locking QuestDB into a permanent 1.5--1.8~GiB steady-state operating band.
-    \item \textbf{Redpanda Streaming Broker:} Memory reached its dynamic shard arena ceiling at $\sim3.0\text{--}3.1$~GiB (peaking at 3.06~GiB before settling at 3.03~GiB), after which further allocations from the host kernel ceased and internal buffer recycling stabilized the footprint permanently.
-    \item \textbf{Grafana Observability Optimization:} During initial monitoring, raw timeseries queries lacking temporal aggregation transferred over 4.5~GB of unaggregated points across frequent polling cycles, causing browser UI sluggishness. Introducing server-side downsampling (\texttt{SAMPLE BY(\$\_\_interval)}) and adjusting the auto-refresh interval to 10~seconds eliminated this bottleneck, reducing network transfer payloads by 99.5\%, accelerating query execution to 2--50~ms, and keeping Grafana resident memory completely flat at 170~MiB.
+    \item \textbf{QuestDB Historian:} QuestDB maintained an essentially horizontal memory profile at $\sim1.55$~GiB (+6\% / +88~MiB drift over 39~hours). This minor increment corresponds to the operating system mapping virtual page headers (\texttt{mmap}) into memory as the database transitions across midnight to initialise new daily partition files (\texttt{PARTITION BY DAY}). Crucially, this memory footprint is strictly self-bounding and ceases expanding after the seventh operational day: with the 7-day retention policy active (\texttt{TTL 7 DAYS}), partitions older than one week are purged automatically, while the Linux page cache evicts dormant historical pages, locking QuestDB into a permanent 1.5--1.8~GiB steady-state operating band.
+    \item \textbf{Redpanda Streaming Broker:} Memory reached its dynamic shard arena ceiling at $\sim3.0\text{--}3.1$~GiB (peaking at 3.06~GiB before settling at 3.03~GiB), after which further allocations from the host kernel ceased and internal buffer recycling stabilised the footprint permanently.
+    \item \textbf{Grafana Observability Optimisation:} During initial monitoring, raw timeseries queries lacking temporal aggregation transferred over 4.5~GB of unaggregated points across frequent polling cycles, causing browser UI sluggishness. Introducing server-side downsampling (\texttt{SAMPLE BY(\$\_\_sampleByInterval)}) and adjusting the auto-refresh interval to 10~seconds eliminated this bottleneck, reducing network transfer payloads by 99.5\%, accelerating query execution to 2--50~ms, and keeping Grafana resident memory completely flat at 170~MiB.
     \item \textbf{Native Rust Simulator:} Maintained a completely flat, invariant resident footprint of 6.3~MiB with a negligible drift of only $-8.8$~KiB across the entire 39-hour run, demonstrating that strict compile-time ownership prevents memory leaks entirely.
 \end{itemize}
 
@@ -230,7 +230,7 @@ Figure~\ref{fig:pipeline_memory_drift_phase2} charts the comparative memory traj
 \centering
 \begin{tikzpicture}
 \begin{axis}[
-    title={\textbf{Phase 2: Extended Multi-Day Memory Stabilization Trajectory (38.9 Hours)}},
+    title={\textbf{Phase 2: Extended Multi-Day Memory Stabilisation Trajectory (38.9 Hours)}},
     xlabel={Execution Time (Hours)},
     ylabel={RAM Consumption (GiB)},
     xmin=0, xmax=39,
@@ -275,7 +275,7 @@ Figure~\ref{fig:pipeline_memory_drift_phase2} charts the comparative memory traj
     \addlegendentry{MinIO S3 (Bounded Plateau)}
 \end{axis}
 \end{tikzpicture}
-\caption{Evolution of memory footprint over the extended 38.9-hour multi-day soak test. MinIO, Spark, and QuestDB exhibited horizontal stabilization, while Redpanda reached its pre-allocated Seastar arena ceiling, proving zero unbounded resource growth.}
+\caption{Evolution of memory footprint over the extended 38.9-hour multi-day soak test. MinIO, Spark, and QuestDB exhibited horizontal stabilisation, while Redpanda reached its pre-allocated Seastar arena ceiling, proving zero unbounded resource growth.}
 \label{fig:pipeline_memory_drift_phase2}
 \end{figure}
 

@@ -1,0 +1,163 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 730" role="img" aria-labelledby="title desc">
+  <title id="title">Factory map messe_f1</title>
+  <desc id="desc">Plan of the simulated cell, to scale in metres. Zones A to G and the order nodes.</desc>
+  <style>
+    text { font-family: "Segoe UI", "Source Sans 3", sans-serif; }
+    .zone { stroke: #c2bbb0; stroke-width: 0.08; }
+    .zone-title { font-size: 13px; font-weight: 650; fill: #3d4450; }
+    .note { font-size: 11px; fill: #5c6570; }
+    .node-label { font-size: 11px; fill: #1c2833; }
+    .robot { font-size: 12px; font-weight: 650; fill: #1d6b45; }
+    .axis { font-size: 11px; fill: #8a847c; }
+  </style>
+  <rect width="860" height="730" fill="#fbfbfa"/>
+  <text x="64" y="32" class="zone-title" style="font-size:15px">messe_f1</text>
+  <text x="156" y="32" class="note">metres, y up</text>
+
+  <!-- Origin at pixel (64, 560). 12 px per metre, y up. -->
+  <g transform="translate(64,560) scale(12,-12)">
+    <g stroke="#eeeae3" stroke-width="0.04">
+      <line x1="0" y1="0" x2="58" y2="0"/>
+      <line x1="0" y1="10" x2="58" y2="10"/>
+      <line x1="0" y1="20" x2="58" y2="20"/>
+      <line x1="0" y1="30" x2="58" y2="30"/>
+      <line x1="0" y1="40" x2="58" y2="40"/>
+      <line x1="10" y1="-8" x2="10" y2="42"/>
+      <line x1="20" y1="-8" x2="20" y2="42"/>
+      <line x1="30" y1="-8" x2="30" y2="42"/>
+      <line x1="40" y1="-8" x2="40" y2="42"/>
+      <line x1="50" y1="-8" x2="50" y2="42"/>
+    </g>
+
+    <rect class="zone" x="0.4" y="31.4" width="11.2" height="8.2" rx="0.3" fill="#e5f1e8"/>
+    <rect class="zone" x="13" y="31.4" width="14" height="8.2" rx="0.3" fill="#e4eef8"/>
+    <rect class="zone" x="0.4" y="9.4" width="12" height="12.2" rx="0.3" fill="#f8efe4"/>
+    <rect class="zone" x="30" y="7.4" width="16.2" height="16" rx="0.3" fill="#f3eee4"/>
+    <rect class="zone" x="49.6" y="12.2" width="8.2" height="5.6" rx="0.3" fill="#f0e7f4"/>
+    <rect class="zone" x="40.2" y="3.4" width="5.4" height="2.8" rx="0.25" fill="#f8efe4"/>
+    <rect class="zone" x="0.4" y="-7.2" width="11.2" height="6.2" rx="0.3" fill="#e5f1e8"/>
+    <rect class="zone" x="13" y="-7.2" width="14" height="6.2" rx="0.3" fill="#e4eef8"/>
+
+    <g fill="#c5d4e6">
+      <rect x="15.2" y="33.1" width="1.5" height="1.1"/>
+      <rect x="17.2" y="33.1" width="1.5" height="1.1"/>
+      <rect x="19.2" y="33.1" width="1.5" height="1.1"/>
+      <rect x="21.2" y="33.1" width="1.5" height="1.1"/>
+      <rect x="23.2" y="33.1" width="1.5" height="1.1"/>
+      <rect x="15.2" y="-4.4" width="1.5" height="1.1"/>
+      <rect x="17.2" y="-4.4" width="1.5" height="1.1"/>
+      <rect x="19.2" y="-4.4" width="1.5" height="1.1"/>
+      <rect x="21.2" y="-4.4" width="1.5" height="1.1"/>
+      <rect x="23.2" y="-4.4" width="1.5" height="1.1"/>
+    </g>
+    <rect x="33.1" y="14.35" width="1.8" height="1.3" fill="#d9c7a3" stroke="#b7a588" stroke-width="0.06"/>
+
+    <g fill="none" stroke="#2c3844" stroke-width="0.16" stroke-linejoin="round" stroke-linecap="round">
+      <polyline points="4,30 16,30 24,30"/>
+      <polyline points="24,30 34,21"/>
+      <polyline points="42,15 54,15"/>
+      <polyline points="34,9 24,0"/>
+      <polyline points="4,0 16,0 24,0"/>
+    </g>
+    <g fill="none" stroke="#a56b2a" stroke-width="0.12" stroke-dasharray="0.45 0.32">
+      <line x1="8" y1="18" x2="2" y2="19"/>
+      <line x1="8" y1="18" x2="2" y2="17"/>
+      <line x1="8" y1="12" x2="2" y2="13"/>
+      <line x1="8" y1="12" x2="2" y2="11"/>
+      <line x1="42" y1="5" x2="44" y2="5"/>
+    </g>
+
+    <g fill="#1e3a5f">
+      <circle cx="4" cy="30" r="0.38"/>
+      <circle cx="16" cy="30" r="0.38"/>
+      <circle cx="24" cy="30" r="0.38"/>
+      <circle cx="34" cy="21" r="0.38"/>
+      <circle cx="34" cy="9" r="0.38"/>
+      <circle cx="42" cy="15" r="0.38"/>
+      <circle cx="54" cy="15" r="0.38"/>
+      <circle cx="4" cy="0" r="0.38"/>
+      <circle cx="16" cy="0" r="0.38"/>
+      <circle cx="24" cy="0" r="0.38"/>
+    </g>
+    <g fill="#a56b2a">
+      <circle cx="2" cy="19" r="0.32"/>
+      <circle cx="2" cy="17" r="0.32"/>
+      <circle cx="2" cy="13" r="0.32"/>
+      <circle cx="2" cy="11" r="0.32"/>
+      <circle cx="44" cy="5" r="0.32"/>
+      <circle cx="8" cy="18" r="0.28"/>
+      <circle cx="8" cy="12" r="0.28"/>
+      <circle cx="42" cy="5" r="0.28"/>
+    </g>
+
+    <!-- Inner scale undoes metres and the y flip, so the type stays upright. -->
+    <g>
+      <g transform="translate(1,38.6) scale(0.08333,-0.08333)"><text class="zone-title">A  wheel production</text></g>
+      <g transform="translate(4,35.6) scale(0.08333,-0.08333)"><text class="note" text-anchor="middle">dispenser</text></g>
+      <g transform="translate(13.7,38.6) scale(0.08333,-0.08333)"><text class="zone-title">B  wheel warehouse</text></g>
+
+      <g transform="translate(1,21.1) scale(0.08333,-0.08333)"><text class="zone-title">G  charging bay</text></g>
+      <g transform="translate(30.8,22.6) scale(0.08333,-0.08333)"><text class="zone-title">E  assembly</text></g>
+      <g transform="translate(34,13.5) scale(0.08333,-0.08333)"><text class="note" text-anchor="middle">cobot</text></g>
+      <g transform="translate(50.2,17.1) scale(0.08333,-0.08333)"><text class="zone-title">finished goods</text></g>
+      <g transform="translate(42.9,6.55) scale(0.08333,-0.08333)"><text class="note" text-anchor="middle">AGV_05</text></g>
+
+      <g transform="translate(1,-2.6) scale(0.08333,-0.08333)"><text class="zone-title">C  chassis production</text></g>
+      <g transform="translate(4,-6.2) scale(0.08333,-0.08333)"><text class="note" text-anchor="middle">dispenser</text></g>
+      <g transform="translate(13.7,-2.6) scale(0.08333,-0.08333)"><text class="zone-title">D  chassis warehouse</text></g>
+
+      <g transform="translate(4,28.7) scale(0.08333,-0.08333)"><text class="node-label" text-anchor="middle">A_OUT</text></g>
+      <g transform="translate(16,28.7) scale(0.08333,-0.08333)"><text class="node-label" text-anchor="middle">B_IN</text></g>
+      <g transform="translate(24,28.7) scale(0.08333,-0.08333)"><text class="node-label" text-anchor="middle">B_OUT</text></g>
+      <g transform="translate(34.8,20.7) scale(0.08333,-0.08333)"><text class="node-label">E_WHEEL_IN</text></g>
+      <g transform="translate(34.8,8.6) scale(0.08333,-0.08333)"><text class="node-label">E_CHASSIS_IN</text></g>
+      <g transform="translate(42,16.15) scale(0.08333,-0.08333)"><text class="node-label" text-anchor="middle">ASSEMBLY_OUT</text></g>
+      <g transform="translate(54,13.7) scale(0.08333,-0.08333)"><text class="node-label" text-anchor="middle">F_OUT</text></g>
+      <g transform="translate(4,0.7) scale(0.08333,-0.08333)"><text class="node-label" text-anchor="middle">C_OUT</text></g>
+      <g transform="translate(16,0.7) scale(0.08333,-0.08333)"><text class="node-label" text-anchor="middle">D_IN</text></g>
+      <g transform="translate(24,0.7) scale(0.08333,-0.08333)"><text class="node-label" text-anchor="middle">D_OUT</text></g>
+
+      <g transform="translate(2.6,19.15) scale(0.08333,-0.08333)"><text class="note">CP1</text></g>
+      <g transform="translate(2.6,17.15) scale(0.08333,-0.08333)"><text class="note">CP2</text></g>
+      <g transform="translate(2.6,13.15) scale(0.08333,-0.08333)"><text class="note">CP4</text></g>
+      <g transform="translate(2.6,11.15) scale(0.08333,-0.08333)"><text class="note">CP5</text></g>
+      <g transform="translate(8.55,18.15) scale(0.08333,-0.08333)"><text class="note">CH1</text></g>
+      <g transform="translate(8.55,12.15) scale(0.08333,-0.08333)"><text class="note">CH2</text></g>
+      <g transform="translate(42,2.85) scale(0.08333,-0.08333)"><text class="note" text-anchor="middle">CH3</text></g>
+      <g transform="translate(44,2.85) scale(0.08333,-0.08333)"><text class="note" text-anchor="middle">CP3</text></g>
+
+      <g transform="translate(10,27.85) scale(0.08333,-0.08333)"><text class="robot" text-anchor="middle">AGV_01</text></g>
+      <g transform="translate(10,2.05) scale(0.08333,-0.08333)"><text class="robot" text-anchor="middle">AGV_02</text></g>
+      <g transform="translate(27.3,26.7) scale(0.08333,-0.08333)"><text class="robot" text-anchor="middle">AGV_03</text></g>
+      <g transform="translate(27.5,5.2) scale(0.08333,-0.08333)"><text class="robot" text-anchor="middle">AGV_04</text></g>
+      <g transform="translate(48,15.9) scale(0.08333,-0.08333)"><text class="robot" text-anchor="middle">AGV_05</text></g>
+    </g>
+
+    <g class="axis">
+      <g transform="translate(-0.35,40) scale(0.08333,-0.08333)"><text text-anchor="end" dominant-baseline="middle">40</text></g>
+      <g transform="translate(-0.35,30) scale(0.08333,-0.08333)"><text text-anchor="end" dominant-baseline="middle">30</text></g>
+      <g transform="translate(-0.35,20) scale(0.08333,-0.08333)"><text text-anchor="end" dominant-baseline="middle">20</text></g>
+      <g transform="translate(-0.35,10) scale(0.08333,-0.08333)"><text text-anchor="end" dominant-baseline="middle">10</text></g>
+      <g transform="translate(-0.35,0) scale(0.08333,-0.08333)"><text text-anchor="end" dominant-baseline="middle">0</text></g>
+      <g transform="translate(-0.35,-8) scale(0.08333,-0.08333)"><text text-anchor="end" dominant-baseline="middle">-8</text></g>
+      <g transform="translate(0,-8.8) scale(0.08333,-0.08333)"><text text-anchor="middle">0</text></g>
+      <g transform="translate(10,-8.8) scale(0.08333,-0.08333)"><text text-anchor="middle">10</text></g>
+      <g transform="translate(20,-8.8) scale(0.08333,-0.08333)"><text text-anchor="middle">20</text></g>
+      <g transform="translate(30,-8.8) scale(0.08333,-0.08333)"><text text-anchor="middle">30</text></g>
+      <g transform="translate(40,-8.8) scale(0.08333,-0.08333)"><text text-anchor="middle">40</text></g>
+      <g transform="translate(50,-8.8) scale(0.08333,-0.08333)"><text text-anchor="middle">50</text></g>
+    </g>
+  </g>
+
+  <g font-family="Segoe UI, Source Sans 3, sans-serif" font-size="12" fill="#5c6570">
+    <circle cx="64" cy="702" r="4" fill="#1e3a5f"/>
+    <text x="74" y="706">order node</text>
+    <line x1="160" y1="702" x2="188" y2="702" stroke="#2c3844" stroke-width="2"/>
+    <text x="194" y="706">material route</text>
+    <circle cx="310" cy="702" r="4" fill="#a56b2a"/>
+    <text x="320" y="706">dock or approach</text>
+    <line x1="440" y1="702" x2="468" y2="702" stroke="#a56b2a" stroke-width="2" stroke-dasharray="4 3"/>
+    <text x="474" y="706">charge link</text>
+    <text x="570" y="706" fill="#1d6b45" font-weight="650">AGV on its route</text>
+  </g>
+</svg>

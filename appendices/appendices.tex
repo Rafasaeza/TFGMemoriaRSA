@@ -4,7 +4,7 @@
 \chapter{Installation Manual}
 \label{app:installation_manual}
 
-This appendix is the procedure for running the prototype on a single machine. The commands are issued from the root of the repository. The stack is the one started by Docker Compose: the simulator, the broker, the streaming jobs, the lakehouse, the time-series store, the dashboards, and the three utilities. Training is a separate step and does not start with the rest.
+This appendix is the procedure for running the prototype on a single machine. The commands are issued from the root of the repository. The stack is the one started by Docker Compose: the simulator, the broker, the streaming jobs, the lakehouse, the time-series store, the dashboards, and the supporting utilities. Training is a separate step and does not start with the rest.
 
 \section{Prerequisites}
 
@@ -28,7 +28,7 @@ From the repository root:
 docker compose up -d --build
 \end{lstlisting}
 
-Compose builds the local images (the simulator, the orchestrator, the digital twin, the portal, and the inference job) and pulls the others. The first start is the slow one. Later starts reuse the images. When the command returns, open the platform portal at \texttt{http://localhost:8080}. A service that is still starting shows as down for a short time. Refresh until the broker, Redpanda, MinIO, QuestDB, Grafana, MLflow, the orchestrator, and the twin answer. The one-shot containers that create the bucket, the topics, and the QuestDB tables exit on their own. That is expected.
+Compose builds the local images (the simulator, the orchestrator, the digital twin, the health probe, and the inference job) and pulls the others. The first start is the slow one. Later starts reuse the images. When the command returns, open the digital twin at \texttt{http://localhost:8090}. A service that is still starting shows as down for a short time on the services view. Refresh until the broker, Redpanda, MinIO, QuestDB, Grafana, MLflow, and the orchestrator answer. The one-shot containers that create the bucket, the topics, and the QuestDB tables exit on their own. That is expected.
 
 The factory anchors the five vehicles and then runs without further commands. Telemetry reaches Grafana after the Silver job has published \texttt{fleet-features} and Telegraf has written QuestDB. Anomaly scores appear only after a model version carries the \texttt{production} alias, as described in the user manual.
 
@@ -67,11 +67,9 @@ Table~\ref{tab:service_ports} lists the host ports. The web interfaces are the o
 \toprule
 \textbf{Service} & \textbf{Address} & \textbf{Role} \\
 \midrule
-Platform portal & \texttt{localhost:8080} & Health of the stack and links to every interface. \\
-\addlinespace
 Node-RED & \texttt{localhost:1880} & Factory flows. Fault console at \texttt{/ui/faults}. \\
 \addlinespace
-Digital twin & \texttt{localhost:8090} & Three-dimensional view of the factory. \\
+Digital twin & \texttt{localhost:8090} & Plant view, and the services catalogue at \texttt{/services}. \\
 \addlinespace
 Grafana & \texttt{localhost:3000} & Dashboards. Login \texttt{admin} / \texttt{admin}. \\
 \addlinespace
@@ -91,26 +89,28 @@ Telegraf bridge & \texttt{localhost:8086} & Health of the MQTT and QuestDB bridg
 \addlinespace
 MinIO S3 API & \texttt{localhost:19000} & Object API, mapped from container port 9000. \\
 \addlinespace
+Iceberg REST catalog & \texttt{localhost:8181} & Table metadata API. No authentication. \\
+\addlinespace
 Redpanda & \texttt{localhost:19092} & Kafka protocol. Admin API on \texttt{19644}. \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-The simulator and the Spark jobs (\texttt{spark-vda5050-state}, \texttt{spark-fleet-features}, \texttt{spark-anomaly-detector}, and \texttt{spark-maintenance}) have no host port. Telegraf publishes only its health port. They are reached through the portal as health checks.
+The simulator and the Spark jobs (\texttt{spark-vda5050-state}, \texttt{spark-fleet-features}, \texttt{spark-anomaly-detector}, and \texttt{spark-maintenance}) have no host port. Telegraf publishes only its health port. They are reached through the services view as health checks.
 
 \chapter{User Manual}
 \label{app:user_manual}
 
-The operator does not send orders by hand. The factory orchestrator dispatches missions, and the useful actions are to watch the plant, inject a fault, read the dashboards, and, when a new model has been trained, mark the version that inference should serve. Start from the portal. Every address in this appendix is on \texttt{localhost} and matches Table~\ref{tab:service_ports}.
+The operator does not send orders by hand. The factory orchestrator dispatches missions, and the useful actions are to watch the plant, inject a fault, read the dashboards, and, when a new model has been trained, mark the version that inference should serve. Start from the digital twin. Every address in this appendix is on \texttt{localhost} and matches Table~\ref{tab:service_ports}.
 
 \section{Opening the platform}
 
-Open \texttt{http://localhost:8080}. The page lists each service, whether it answers, and how long the probe took. Use it as the index: Grafana, QuestDB, Redpanda Console, MinIO, MLflow, the orchestrator, and the twin are one click away. A red entry means that service is down. Fix that before looking for missing telemetry.
+Open \texttt{http://localhost:8090/services}. The page lists each service, whether it answers, and how long the probe took. Use it as the index: Grafana, QuestDB, Redpanda Console, MinIO, MLflow, and the orchestrator are one click away. A red entry means that service is down. Fix that before looking for missing telemetry.
 
 \begin{figure}[ht]
   \centering
   \includegraphics[width=0.95\linewidth]{openingThePlatform.png}
-  \caption{Platform portal. Each service is listed with its health and a link to its interface.}
+  \caption{Services view of the digital twin. Each service is listed with its health and a link to its interface.}
   \label{fig:manual-portal}
 \end{figure}
 
@@ -149,22 +149,13 @@ After a few seconds the effect is visible on the powertrain dashboard (current, 
 
 \section{Reading the dashboards}
 
-Grafana is at \texttt{http://localhost:3000}, with user \texttt{admin} and password \texttt{admin}. The dashboards are under the \texttt{questdb} folder. Each one refreshes every five seconds and can be filtered by vehicle.
+Grafana is at \texttt{http://localhost:3000}, with user \texttt{admin} and password \texttt{admin}. The dashboards are under the \texttt{questdb} folder. Each one refreshes every ten seconds and can be filtered by vehicle.
 
 \begin{itemize}
-    \item \textbf{Fleet Battery.} State of charge, state of health, voltage, current, and temperature.
-    \item \textbf{Fleet Velocity.} Linear velocity \(v_x\) and yaw rate \(\omega\).
+    \item \textbf{Fleet Features --- Canonical Per-Metric Overview.} One panel per feature of the curated row, grouped by role and overlaid per vehicle.
     \item \textbf{Fleet Powertrain Physics.} The motor, thermal, and battery equations next to the measured channels.
-    \item \textbf{Fleet Features --- Canonical Silver Overview.} The curated feature stream in one table.
     \item \textbf{AGV Anomaly Detection \& ML Inference.} Counts of normal, suspicious, and anomalous windows, the reconstruction score against the two thresholds, and the channels that dominate an elevated score.
 \end{itemize}
-
-\begin{figure}[ht]
-  \centering
-  \includegraphics[width=0.95\linewidth]{grafanaFleetBatteryDashboard.png}
-  \caption{Grafana Fleet Battery dashboard.}
-  \label{fig:manual-grafana-battery}
-\end{figure}
 
 \begin{figure}[ht]
   \centering
@@ -203,7 +194,7 @@ ORDER BY timestamp DESC
 LIMIT 20;
 \end{lstlisting}
 
-The anomaly table is \texttt{fleet\_anomalies}. The columns to read first are \texttt{anomaly\_score}, \texttt{classification} (\texttt{NORMAL}, \texttt{SUSPICIOUS}, \texttt{ANOMALY}), and the top-feature fields.
+The anomaly table is \texttt{fleet\_anomalies}. The columns to read first are \texttt{anomaly\_score}, \texttt{warning\_threshold}, \texttt{anomaly\_threshold}, and \texttt{classification} (\texttt{NORMAL}, \texttt{SUSPICIOUS}, \texttt{ANOMALY}). Each \texttt{feat\_share\_} column is the share of the reconstruction error on that channel. Listing~\ref{lst:fleet-anomalies-message} shows one message of the topic that fills this table.
 
 \begin{figure}[ht]
   \centering
@@ -227,4 +218,5 @@ Registering the network creates a new version of \texttt{agv-gru-autoencoder}. I
   \label{fig:manual-promote}
 \end{figure}
 
+\input{appendices/trainingRunRecord}
 \input{appendices/deployment}

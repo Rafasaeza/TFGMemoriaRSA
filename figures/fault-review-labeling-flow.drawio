@@ -1,0 +1,132 @@
+<mxfile host="app.diagrams.net" agent="architecture-revision" version="22.0.0" type="device">
+  <diagram name="Fault-Review-Labeling-Flow" id="fault_review_labeling_flow" compressed="false">
+    <mxGraphModel dx="1400" dy="980" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="1080" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="laneA" value="1 · STREAMING — the source of truth is Redpanda" style="swimlane;whiteSpace=wrap;html=1;fillColor=#F4F7FA;strokeColor=#4A6FA5;fontColor=#1D39C4;fontStyle=1;fontSize=14;rounded=1;arcSize=6;startSize=36;horizontal=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="20" width="1360" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" value="&lt;b&gt;fleet-anomalies&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;Redpanda topic. One JSON event per scored window: class, anomaly_score, the two thresholds, the eight feat_share_*, the detector name and version, and the plant_* percentiles of the window it scored&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F7FF;strokeColor=#1890FF;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneA">
+          <mxGeometry x="30" y="56" width="270" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" value="&lt;b&gt;fault-review consumer&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;app/consumer.py + app/group.py&lt;br&gt;fold() opens an episode on the first SUSPICIOUS or ANOMALY window, _absorb() extends it, 30 NORMAL windows close it&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9D9D9;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneA">
+          <mxGeometry x="350" y="56" width="280" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" value="&lt;b&gt;SQLite · episodes&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;Aggregates only: window_count, max_score, score_sum, score_sq_sum, anomaly_window_count, share_sum, share_sq_sum, peak_class, last_elevated_at, normal_streak, review_status, suggestion&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9D9D9;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneA">
+          <mxGeometry x="680" y="56" width="300" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" value="&lt;b&gt;What SQLite does NOT keep&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;No raw telemetry and no per-window rows. So the aggregates can pick a window, they cannot measure one. These same aggregates are what the retired v4 contract fed into the vector, which is how a long episode came to look more severe than a short one of the same fault.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF1F0;strokeColor=#FF7875;fontColor=#A8071A;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneA">
+          <mxGeometry x="1030" y="56" width="300" height="104" as="geometry" />
+        </mxCell>
+
+        <mxCell id="laneB" value="2 · OPERATOR — the digital twin page /episodes is the only place a label is given" style="swimlane;whiteSpace=wrap;html=1;fillColor=#F6FFED;strokeColor=#4C8C4A;fontColor=#237804;fontStyle=1;fontSize=14;rounded=1;arcSize=6;startSize=36;horizontal=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="230" width="1360" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="b1" value="&lt;b&gt;GET /api/episodes?status=pending&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;Shows the shares, the measured readings and the suggestion the consumer already stored. The page computes nothing.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9D9D9;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneB">
+          <mxGeometry x="30" y="52" width="300" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="b2" value="&lt;b&gt;POST /api/episodes/{id}/confirm&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;Accept (RELEVANT + a fault name) or False alarm. UNKNOWN relevance is stored and becomes no example.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F6FFED;strokeColor=#52C41A;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneB">
+          <mxGeometry x="380" y="52" width="300" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="b3" value="&lt;b&gt;The label is the only thing the operator sends&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;The vector is not in the request and it is not taken from the aggregates. The backend re-reads the world at this moment (lane 3) and freezes the result.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9D9D9;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneB">
+          <mxGeometry x="730" y="52" width="600" height="82" as="geometry" />
+        </mxCell>
+
+        <mxCell id="laneC" value="3 · AT CONFIRM — app/telemetry.py::build() reads one fixed 60 s window" style="swimlane;whiteSpace=wrap;html=1;fillColor=#FFFBF0;strokeColor=#D48806;fontColor=#D46B08;fontStyle=1;fontSize=14;rounded=1;arcSize=6;startSize=36;horizontal=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="410" width="1360" height="350" as="geometry" />
+        </mxCell>
+        <mxCell id="c1" value="&lt;b&gt;episodes_spans&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;The elevated span of every episode. &lt;b&gt;SQLite&lt;/b&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9D9D9;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneC">
+          <mxGeometry x="30" y="60" width="240" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="c2" value="&lt;b&gt;worst_window — the only maximum&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;The window with the highest anomaly_score over the spans. It only picks a centre. &lt;b&gt;QuestDB fleet_anomalies&lt;/b&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7E6;strokeColor=#FFBB96;fontColor=#D4380D;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneC">
+          <mxGeometry x="330" y="60" width="290" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="c3" value="&lt;b&gt;The analysis window&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;centre ± 30 s (FAULT_REVIEW_WINDOW_SECONDS). Everything below is measured inside these seconds, never over the episode.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9D9D9;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneC">
+          <mxGeometry x="680" y="60" width="270" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="c4" value="&lt;b&gt;A short window is refused&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;Fewer than FAULT_REVIEW_WINDOW_MIN_SAMPLES rows, or a NULL channel in too many of them, gives no vector. Nothing is filled with zeros.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9D9D9;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneC">
+          <mxGeometry x="1010" y="60" width="320" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="c5" value="&lt;b&gt;_window_values&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;The raw samples of the eight channels inside the window, read raw so the order statistics are exact. Gives p50, p05, p95 in physical units. &lt;b&gt;QuestDB fleet_features&lt;/b&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7E6;strokeColor=#FFBB96;fontColor=#D4380D;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneC">
+          <mxGeometry x="30" y="170" width="330" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="c6" value="&lt;b&gt;window_scores&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;The detector rows of the same seconds: anomaly_score, classification, the two thresholds and the eight feat_share_*. Gives the mean shares and the intensity and shape ratios. &lt;b&gt;QuestDB fleet_anomalies&lt;/b&gt;&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF7E6;strokeColor=#FFBB96;fontColor=#D4380D;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneC">
+          <mxGeometry x="410" y="170" width="330" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="c7" value="&lt;b&gt;normal_reference — the normal the plant block is measured against&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;Median and IQR/1.349 of every channel of this vehicle, from the capture the model was taught as normal. &lt;b&gt;MLflow preprocessor/normal_reference.json&lt;/b&gt; of the version that scored the episode. No fault_active predicate. Rolling telemetry read only as a declared fallback.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F9F0FF;strokeColor=#722ED1;fontColor=#531DAB;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneC">
+          <mxGeometry x="790" y="170" width="540" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="c8" value="&lt;b&gt;representative() — the 33 columns of the incident vector&lt;/b&gt;&amp;nbsp;&amp;nbsp;&lt;font color='#595959'&gt;8 mean error shares · 4 intensity ratios · 3 shape ratios · 18 plant deviations, each one (percentile − centre) / spread, capped at 10 spreads. Window count, score, class, vehicle and timestamps do not enter it.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F7FF;strokeColor=#1890FF;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneC">
+          <mxGeometry x="30" y="286" width="1300" height="46" as="geometry" />
+        </mxCell>
+
+        <mxCell id="laneD" value="4 · FROZEN AND FITTED — a stored vector is never rebuilt from a live source" style="swimlane;whiteSpace=wrap;html=1;fillColor=#F9F0FF;strokeColor=#722ED1;fontColor=#531DAB;fontStyle=1;fontSize=14;rounded=1;arcSize=6;startSize=36;horizontal=1;" vertex="1" parent="1">
+          <mxGeometry x="20" y="790" width="1360" height="250" as="geometry" />
+        </mxCell>
+        <mxCell id="d1" value="&lt;b&gt;SQLite · examples&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;The frozen feature_vector, plus vector_source and the full provenance: the window read, the peak and where it came from, reference_source and the centre and scale of every channel, and the detector name and version that scored it.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9D9D9;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneD">
+          <mxGeometry x="30" y="60" width="330" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="d2" value="&lt;b&gt;One example per incident, not per episode&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;While the incident is open the example is provisional. At resolution it is superseded by one consolidated vector, and the snapshots of the linked episodes stay in SQLite excluded from the fit.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#D9D9D9;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneD">
+          <mxGeometry x="400" y="60" width="330" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="d3" value="&lt;b&gt;Both mappers are fitted again&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;RobustScaler then Euclidean against the class centres, inside the acceptance radius. Only the examples of the detector in use. Recorded in MLflow agv-fault-mapping. The detector experiment is not written: a review never retrains the autoencoder.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F9F0FF;strokeColor=#722ED1;fontColor=#262626;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneD">
+          <mxGeometry x="770" y="60" width="330" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="d4" value="&lt;b&gt;Why the freeze exists&lt;/b&gt;&lt;br&gt;&lt;font color='#595959'&gt;The three orange reads live in QuestDB, which keeps seven days. A review of an older incident cannot be rebuilt, so it is refused rather than filled in. The durable copy is lakehouse.silver.fleet_features.&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF1F0;strokeColor=#FF7875;fontColor=#A8071A;fontSize=12;spacing=6;arcSize=10;" vertex="1" parent="laneD">
+          <mxGeometry x="1140" y="60" width="190" height="104" as="geometry" />
+        </mxCell>
+
+        <mxCell id="eA1A2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1890FF;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="a1" target="a2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eA2A3" value="upsert aggregates" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1890FF;strokeWidth=2;endArrow=block;endFill=1;fontColor=#1D39C4;fontSize=11;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="a2" target="a3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eA3B1" value="the page reads stored rows" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#237804;strokeWidth=2;endArrow=block;endFill=1;fontColor=#237804;fontSize=11;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="a3" target="b1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eB1B2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#237804;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="b1" target="b2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eB2C1" value="store.confirm() calls build()" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D48806;strokeWidth=2;endArrow=block;endFill=1;fontColor=#D46B08;fontSize=11;fontStyle=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="b2" target="c1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eC1C2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D48806;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="c1" target="c2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eC2C3" value="centre" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D48806;strokeWidth=2;endArrow=block;endFill=1;fontColor=#D46B08;fontSize=11;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="c2" target="c3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eC3C5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D48806;strokeWidth=2;endArrow=block;endFill=1;exitX=0.25;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c3" target="c5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eC3C6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#D48806;strokeWidth=2;endArrow=block;endFill=1;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c3" target="c6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eC5C8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1890FF;strokeWidth=2;endArrow=block;endFill=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.14;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c5" target="c8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eC6C8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#1890FF;strokeWidth=2;endArrow=block;endFill=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.42;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c6" target="c8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eC7C8" value="deviation" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#722ED1;strokeWidth=2;endArrow=block;endFill=1;fontColor=#531DAB;fontSize=11;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.8;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c7" target="c8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eC8D1" value="frozen once" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#722ED1;strokeWidth=2;endArrow=block;endFill=1;fontColor=#531DAB;fontSize=11;fontStyle=1;exitX=0.13;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="c8" target="d1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eD1D2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#722ED1;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="d1" target="d2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eD2D3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#722ED1;strokeWidth=2;endArrow=block;endFill=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="d2" target="d3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eD4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#FF7875;strokeWidth=2;dashed=1;endArrow=none;fontColor=#A8071A;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.97;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="d4" target="c8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
