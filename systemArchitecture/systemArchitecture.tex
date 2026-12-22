@@ -581,6 +581,275 @@ Fault review is the component that keeps that record. It consumes \texttt{fleet-
 
 Fault review keeps two kinds of row: the aggregates of each episode, which is what a card and a consolidation are drawn from, and one copy of every window it consumed, which is what a vector is measured from. The window that is measured is the scored window whose own span is centred on the highest score of the episode, where the score only fixes a centre: an event summarises the samples it scored, which end where its own score was written, so the event that measured the seconds around the peak is the one whose span is centred on them, and a span centred further than a quarter of the window away is refused rather than renamed. That one copy carries both halves of the vector, since it holds the median and the two tails of every plant channel over the samples the model scored together with the score, the class, the two thresholds and the nine error shares the detector published. Every percentile is then written as a deviation from the normal of that vehicle, an artefact the model version that scored the episode publishes beside its scaler, so no column of the vector carries the factory offset of the machine that produced it, and no column counts how many windows the episode held. No part of this read touches the operational store the boards query: the one fact a review needed beyond the event bus was that normal, and it travels with the model. The copy of the windows is itself kept for a bounded time, which is why the vector is written once, at the confirmation, and is never rebuilt from a live source afterwards.
 
+What those two answers do is a state machine of its own, and it is worth drawing because the two halves of it are not one sequence. An episode is created by the first elevated window of a vehicle and keeps accumulating while it is open, which is a stored distinction rather than a figure of speech: the row is open while its end is unset, and the run of normal windows is what ends it. An ended episode waits: nothing expires a review, and an episode nobody answers is not a false alarm. The answer is what freezes the vector of the analysis window, and it is the only thing that does, because that vector is what the answer was measured with. One case falls outside that sequence: the window is centred on the worst window of the episode, so an answer given while the episode still runs arrives before the last seconds of its own interval exist, and it freezes nothing. The write that ends the episode measures it then, which is the first instant those seconds have been recorded and the first instant at which the answer has a vector to teach with. An answer can be withdrawn, which puts the episode back in the review list and takes the example it had left behind out of the store again. Only the relevant answer opens an incident, and that is where the second half begins: an incident is opened with the name the operator gave it, is attended to, waits for verification, and is closed by that operator saying the fault is gone. A name given without that verification is a claim the readings have not been asked about yet.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.99\linewidth}{!}{%
+  \begin{tikzpicture}[
+    font=\small,
+    arr/.style={-{Stealth[length=2.6mm]}, draw=black!60, thick},
+    ret/.style={-{Stealth[length=2.6mm]}, draw=red!60!black, thick},
+    adv/.style={-{Stealth[length=2.6mm]}, draw=blue!60!black, thick},
+    lab/.style={font=\scriptsize, inner sep=1pt, text=black!75},
+    band/.style={draw=#1, rounded corners=3pt, line width=0.9pt},
+    btitle/.style={font=\large\bfseries, anchor=north east, inner sep=2pt,
+                   fill=white, rounded corners=1.5pt},
+    init/.style={circle, draw=black!60, fill=black!60, inner sep=1.3pt},
+    st/.style={draw=black!45, fill=white, rounded corners=2pt, align=center,
+               inner sep=4pt, text width=#1},
+    st/.default=5.4cm,
+  ]
+    % the two bands: one reading and its answer, then the fault it opens
+    \draw[band=green!50!black, fill=green!4]  (0,0)     rectangle (15.4,-6.1);
+    \draw[band=orange!70!black, fill=orange!5] (0,-6.7) rectangle (15.4,-16.1);
+    \node[btitle] at (15.4,0)    {the episode: one reading, one answer};
+    \node[btitle] at (15.4,-6.7) {the incident: one fault, one decision};
+
+    % the episode: three states, because its end and its review are one state
+    \node[init] (start) at (4.6,-0.62) {};
+    \node[st] (open)    at (4.6,-1.5) {\textbf{Episode open}\\
+      \textit{the aggregates accumulate}};
+    \node[st] (closed)  at (4.6,-3.3) {\textbf{Episode closed}\\
+      \textit{pending review: the card the operator sees}};
+    \node[st=5.4cm, draw=green!50!black, fill=green!10] (rel) at (4.6,-5.2)
+      {\textbf{Confirmed relevant}\\ \textit{the vector is frozen here}};
+    \node[st=5.4cm, draw=red!60!black, fill=red!8] (fa) at (11.0,-4.6)
+      {\textbf{False positive}\\ \textit{the relevance mapper learns it}};
+
+    \draw[arr] (start) -- (open.north);
+    \node[lab, anchor=west] at (4.85,-0.85) {first elevated window};
+    \draw[arr] (open) -- (closed);
+    \node[lab, anchor=west] at (4.85,-2.45) {a run of normal windows};
+    \draw[arr] (closed.south) -- (rel.north);
+    \node[lab, anchor=west] at (4.85,-4.2) {relevant, and its name};
+    \draw[arr] (closed.east) -- (11.0,-3.3) -- (fa.north);
+    \node[lab, anchor=north] at (8.4,-3.45) {false alarm};
+
+    % both answers are reversible: withdrawing deletes the example as well
+    \draw[adv] (rel.west) -- (0.95,-5.2) -- (0.95,-3.3) -- (closed.west);
+    \node[lab, anchor=west] at (1.15,-4.25) {withdraw};
+    \draw[adv] (fa.east) -- (14.5,-4.6) -- (14.5,-3.3) -- (closed.east);
+    \node[lab, anchor=north east] at (14.35,-3.45) {withdraw};
+
+    % the incident: the five states of the transition table
+    \node[st=4.2cm] (iopen)     at (4.6,-7.5)  {\textbf{\texttt{OPEN}}};
+    \node[st=4.2cm] (imaint)    at (4.6,-9.2)
+      {\textbf{\texttt{UNDER\_MAINTENANCE}}};
+    \node[st=4.2cm] (ipending)  at (4.6,-10.9)
+      {\textbf{\texttt{RESOLUTION\_PENDING}}};
+    \node[st=4.2cm] (iresolved) at (4.6,-12.6) {\textbf{\texttt{RESOLVED}}};
+    \node[st=4.6cm] (ireopen)   at (11.0,-14.8) {\textbf{\texttt{REOPENED}}\\
+      \textit{the same two answers}};
+
+    % the answer that names a fault is what opens the second half
+    \draw[arr] (rel.south) -- ++(0,-0.75) -| (iopen.north);
+    \node[lab, anchor=west] at (4.85,-6.35) {open an incident};
+
+    \draw[arr] (iopen) -- (imaint);
+    \node[lab, anchor=west] at (4.85,-8.6) {start maintenance};
+    \draw[arr] (imaint) -- (ipending);
+    \node[lab, anchor=west] at (4.85,-10.3) {complete};
+    \draw[arr] (ipending) -- (iresolved);
+    \node[lab, anchor=west] at (4.85,-12.0) {the problem is gone};
+
+    % the two answers that undo a step, each in a lane of its own
+    \draw[ret] (ipending.east) -- (9.4,-10.9) -- (9.4,-7.5) -- (iopen.east);
+    \node[lab, anchor=west] at (9.6,-10.1) {the problem is still there};
+    \draw[adv] (iresolved.east) -- (11.0,-12.6) -- (ireopen.north);
+    \node[lab, anchor=north] at (8.0,-12.75) {reopen};
+    \draw[adv] (ireopen.east) -- (14.6,-14.8) -- (14.6,-9.2) -- (imaint.east);
+  \end{tikzpicture}%
+  }
+  \caption{Episode and incident states. An episode has three: only the answer it
+  gets opens anything. The lifecycle with a decision to make is the incident's,
+  and that is the one with five.}
+  \label{fig:fault-review-lifecycle}
+\end{figure}
+
+Three things the drawing leaves out, because none of them is a state. The measurement the close owes to an answer that arrived early is one: it changes no state, since the episode was already confirmed and closed, and an answer that only waited for its seconds teaches the same mapper as one given later. A service start makes the same measurement for the episodes that closed while it was stopped, because the close is not a promise that survives a restart, and a false alarm is the case that needs it most: being irrelevant, it opens no incident and so has no later step that could notice. Opening an \texttt{OPEN} incident measures the interval again and logs what both mappers would have said about it without that case in their examples, which is the reading the report scores and the reason a name given without a verification still teaches something. And confirming that the fault is gone retires the example the opening left behind and keeps the one the resolution measured, so a fault teaches the classifier once rather than twice; it is also where the disagreement witness is written, since a resolved incident with a later elevated episode of the same vehicle is reported rather than hidden, because the anomaly history does not tell whether the vehicle was moving.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.99\linewidth}{!}{%
+  \begin{tikzpicture}[
+    font=\small,
+    arr/.style={-{Stealth[length=2.6mm]}, draw=black!60, thick},
+    ret/.style={-{Stealth[length=2.6mm]}, draw=red!60!black, thick, dashed},
+    lab/.style={font=\scriptsize, inner sep=1pt, text=black!75},
+    band/.style={draw=#1, rounded corners=3pt, line width=0.9pt},
+    btitle/.style={font=\large\bfseries, anchor=north east, inner sep=2pt,
+                   fill=white, rounded corners=1.5pt},
+    init/.style={circle, draw=black!60, fill=black!60, inner sep=1.3pt},
+    st/.style={draw=black!45, fill=white, rounded corners=2pt, align=center,
+               inner sep=4pt, text width=#1},
+    st/.default=4.2cm,
+    trap/.style={draw=red!60!black, fill=red!4, rounded corners=2pt, align=center,
+                 inner sep=4pt, text width=#1},
+    trap/.default=4.2cm,
+  ]
+    % what the store knows, and what only this browser tab knows
+    \draw[band=green!50!black, fill=green!4]  (0,0)     rectangle (17.2,-6.4);
+    \draw[band=orange!70!black, fill=orange!5] (0,-7.0) rectangle (17.2,-11.2);
+    \node[btitle] at (17.2,0)    {what the store knows: a reload puts it back};
+    \node[btitle] at (17.2,-7.0) {what only this tab knows: a reload erases it};
+
+    \node[init] (start) at (0.6,-0.7) {};
+    \node[st] (un) at (3.3,-1.9) {\textbf{Unanswered}\\
+      \textit{To review: the card offers the suggestion}};
+    \node[st] (inc) at (9.2,-1.9) {\textbf{Carried by an incident}\\
+      \textit{gone from To review: its states are\\ Figure~\ref{fig:fault-review-lifecycle}}};
+    \node[st] (fa) at (14.6,-1.9) {\textbf{Learned as a false alarm}\\
+      \textit{Confirmed: only Undo is offered}};
+    \node[trap] (wait) at (3.3,-5.0) {\textbf{Answered, waiting for its incident}\\
+      \textit{still To review, still offering Accept,\\ though it was answered}};
+
+    \node[st] (choose) at (2.5,-9.1) {\textbf{Choosing}\\
+      \textit{the operator's own words}};
+    \node[st] (send) at (8.2,-9.1) {\textbf{Sending}\\
+      \textit{every button of the card disabled}};
+    \node[st] (bad) at (14.3,-9.1) {\textbf{Refused}\\
+      \textit{the server's sentence, in an alert line}};
+
+    \draw[arr] (start) |- (un.north west);
+    \node[lab, anchor=west] at (0.85,-1.15) {the poll found it};
+
+    % the operator's own three transitions
+    \draw[arr] (un.south) -- node[lab, right, anchor=west] {pick a label}
+      (choose.north);
+    \draw[arr] ([xshift=8mm]choose.north) -- node[lab, right] {Clear}
+      ([xshift=8mm]un.south);
+    \draw[arr] (choose.east) -- node[lab, above] {Accept} (send.west);
+
+    % the four answers the two calls of one Accept can give
+    \draw[arr] (send.north west) -- node[lab, right, align=left]
+      {the label saved,\\ the incident refused} (wait.south east);
+    \draw[arr] (send.north) -- node[lab, right, align=left] {both calls saved it}
+      (inc.south);
+    \draw[arr] (send.east) -- (11.4,-9.1) |- node[lab, above, anchor=south west]
+      {the false alarm saved} (fa.south);
+    \draw[arr] (send) -- node[lab, above] {the first call failed} (bad);
+
+    % the two ways back, and the guard the page reads to tell them apart
+    \draw[arr] (bad.south west) to[bend right=26]
+      node[lab, below, align=center]
+      {Accept again [the episode is not confirmed], so both calls}
+      (send.south east);
+    \draw[arr] (wait.south west) to[bend right=26]
+      node[lab, left, align=right]
+      {Accept again [confirmed],\\ so only the incident call}
+      (send.west);
+    \draw[arr] (fa.north) -- ++(0,0.7) -| node[lab, pos=0.25, above] {Undo}
+      (un.north);
+    \draw[arr] (inc.west) -- node[lab, above] {the link was removed} (un.east);
+    \draw[ret] (inc.south west) to[bend right=20]
+      node[lab, below, align=center, text=red!60!black]
+      {the incident list failed while the episode list did not, so the stale link
+       set puts it back in To review} (wait.north east);
+
+    \node[lab, anchor=west, align=left, text=red!60!black] at (10.6,-10.55)
+      {the two states on the left are drawn\\ with the same tab and the same buttons};
+  \end{tikzpicture}%
+  }
+  \caption{The review card as the page holds it. The page keeps no state of its
+  own for an episode: it recomputes which of these it is in once a second, from
+  the episode list and the incident list, which are asked separately. That is what
+  the two bands are drawn for: the four states in the upper one come back after a
+  reload, and the three in the lower one do not, so a reload erases the evidence
+  of a refusal and keeps the state the refusal left behind. Two of the seven
+  states are entered only by a failure, and the one an answer lands in when its
+  incident could not be opened is drawn with the same tab and the same two buttons
+  as the state of an episode nobody has answered yet.}
+  \label{fig:review-card-lifecycle}
+\end{figure}
+
+Figure~\ref{fig:review-card-lifecycle} is the machine the page implements, and it
+explains a refusal the operator meets before any of the storage rules of this
+section does. The page holds no state of its own for an episode: once a second it
+re-reads the episode list and the incident list and derives from them which card
+to draw, and where. The two lists are asked separately, so an episode can be put
+back in the review list by one of the two reads having failed while the other
+succeeded. And because an answer and its incident are two calls rather than one,
+failing the second leaves the episode in a state the page draws exactly as it
+draws an episode nobody has answered: the same tab, the same card, the same
+button, and the reason in a line of text that the next attempt or a change of tab
+erases. Pressing that button again is the way out, and it is safe because the page
+asks the server whether the answer was stored instead of remembering it: with the
+answer stored, only the incident is sent again.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.99\linewidth}{!}{%
+  \begin{tikzpicture}
+    \tikzumlset{call dt=5, call padding=1.6}
+    \begin{umlseqdiag}
+      \umlactor[no ddots, x=0]{Operator}
+      \umlobject[no ddots, x=5.0]{Twin}
+      \umlobject[no ddots, x=10.8]{Review}
+      \umlobject[no ddots, x=16.8, stereo=database]{Store}
+      \begin{umlcall}[op={log window \texttt{17:48:23} opens the episode},
+        type=asynchron]{Review}{Store}\end{umlcall}
+      \begin{umlcall}[dt=17, op={\texttt{GET /api/episodes}}, type=synchron,
+        return={the open card}]{Twin}{Review}\end{umlcall}
+      \begin{umlcall}[dt=5, op={show the card}, type=asynchron]{Twin}{Operator}
+      \end{umlcall}
+      \begin{umlcall}[dt=8, op={Accept \texttt{GearboxDegradation}},
+        type=asynchron]{Operator}{Twin}\end{umlcall}
+      \begin{umlfragment}[type=alt,
+        label={one answer and its incident, over the two episodes of that morning},
+        inner xsep=13, inner ysep=2]
+        \begin{umlcall}[dt=15,
+          op={\texttt{POST /confirm} at \texttt{17:49:18}, 55 s after it opened},
+          type=synchron, return={label}]{Twin}{Review}\end{umlcall}
+        \begin{umlcall}[dt=6,
+          op={read the \texttt{60 s} centred on \texttt{17:49:10}}, type=synchron,
+          return={the log ends at \texttt{17:49:17}}]{Review}{Store}\end{umlcall}
+        \begin{umlcall}[dt=4, op={keep the answer, freeze no vector},
+          type=asynchron]{Review}{Store}\end{umlcall}
+        \begin{umlcall}[dt=9, op={\texttt{POST /incidents}}, type=synchron,
+          return={refused: \texttt{17:49:40} had not happened}]{Twin}{Review}
+        \end{umlcall}
+        \umlfpart[{answered four minutes after it opened}]
+        \begin{umlcall}[dt=9, op={\texttt{POST /confirm} at \texttt{17:24:01}},
+          type=synchron, return={label}]{Twin}{Review}\end{umlcall}
+        \begin{umlcall}[dt=6,
+          op={read the \texttt{60 s} centred on \texttt{17:22:01}}, type=synchron,
+          return={\texttt{17:21:31} to \texttt{17:22:31}, 60 samples},
+          ]{Review}{Store}\end{umlcall}
+        \begin{umlcall}[dt=4, op={freeze the vector, 34 numbers},
+          type=asynchron]{Review}{Store}\end{umlcall}
+        \begin{umlcall}[dt=6, op={\texttt{POST /incidents}}, type=synchron,
+          return={opened at \texttt{17:24:04}}]{Twin}{Review}\end{umlcall}
+      \end{umlfragment}
+      \begin{umlcall}[dt=17, op={log window \texttt{17:53:12}, the 30th normal one,
+        closes the episode}, type=asynchron]{Review}{Store}\end{umlcall}
+      \begin{umlcall}[dt=11,
+        op={read the \texttt{60 s} centred on its worst window, now
+          \texttt{17:50:49}}, type=synchron,
+        return={\texttt{17:50:19} to \texttt{17:51:19}, 60 samples}]{Review}{Store}
+      \end{umlcall}
+      \begin{umlcall}[dt=5, op={freeze the vector the answer was owed},
+        type=asynchron]{Review}{Store}\end{umlcall}
+    \end{umlseqdiag}
+  \end{tikzpicture}%
+  }
+  \caption{One review, drawn with its own clock values. Every time in the figure
+  is a value this deployment recorded rather than a round number: the refused
+  interval was \texttt{17:48:40} to \texttt{17:49:40}, the log of the vehicle
+  ended at \texttt{17:49:17}, and the first logged window that could have measured
+  that interval arrived at \texttt{17:49:25}, seven seconds after the answer was
+  given. The two parts of the alternative are the two episodes of that morning,
+  which differ in nothing but when they were answered, and each is named by the
+  worst window the measurement was centred on: the second one was answered four
+  minutes into its episode, when the peak it froze was already behind it. The last
+  three messages are the deferred measurement: the interval the first answer was
+  refused over belonged to an episode that had not finished happening, and the
+  close of that episode is where it was measured, centred this time on the worst
+  window of the whole episode, ninety-one seconds after the answer.}
+  \label{fig:review-worked-example}
+\end{figure}
+
+The review this section describes is specified in Chapter~\ref{chap:requirements_analysis}: use case UC-04 in Section~\ref{sec:use_cases} is the requirement it implements, and Figure~\ref{fig:sd-classify} is the message sequence of one review, from the detection that opens the episode to the fit that an answer starts.
 \section{Grafana Dashboards}
 \label{sec:arch_observability}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:grafana_implementation}.}
