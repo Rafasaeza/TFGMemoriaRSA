@@ -1,14 +1,40 @@
 # Iceberg REST catalog. Spark and PyIceberg commit table metadata here.
-# The JDBC database is SQLite on a volume so namespaces survive restarts.
+# The JDBC database is PostgreSQL on a volume so namespaces survive restarts.
 # Table files stay in the MinIO warehouse (ICEBERG_WAREHOUSE).
 
 services:
+  iceberg-catalog-db:
+    image: postgres:16-alpine
+    container_name: iceberg-catalog-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${ICEBERG_CATALOG_DB:-iceberg}
+      POSTGRES_USER: ${ICEBERG_CATALOG_USER:-iceberg}
+      POSTGRES_PASSWORD: ${ICEBERG_CATALOG_PASSWORD:-iceberg}
+    volumes:
+      - iceberg-catalog-pg:/var/lib/postgresql/data
+    networks:
+      - lakehouse-net
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${ICEBERG_CATALOG_USER:-iceberg} -d ${ICEBERG_CATALOG_DB:-iceberg}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
   iceberg-rest:
-    image: apache/iceberg-rest-fixture:1.8.1
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: iceberg-rest-pg:0.1.0
     container_name: iceberg-rest
-    # The image user cannot create the SQLite file on a fresh Docker volume.
-    user: "0:0"
     depends_on:
+      iceberg-catalog-db:
+        condition: service_healthy
       minio:
         condition: service_healthy
       createbuckets:
@@ -29,13 +55,12 @@ services:
       CATALOG_S3_SECRET__ACCESS__KEY: ${S3_SECRET_KEY:-admin123456}
       CATALOG_CLIENT_REGION: ${S3_REGION:-us-east-1}
       CATALOG_CATALOG__IMPL: org.apache.iceberg.jdbc.JdbcCatalog
-      CATALOG_URI: jdbc:sqlite:/var/lib/iceberg/catalog.db?journal_mode=WAL&busy_timeout=60000&transactionMode=IMMEDIATE&synchronous=NORMAL
-      CATALOG_JDBC_USER: iceberg
-      CATALOG_JDBC_PASSWORD: iceberg
-    volumes:
-      - iceberg-catalog:/var/lib/iceberg
+      CATALOG_URI: jdbc:postgresql://${ICEBERG_CATALOG_DB_HOST:-iceberg-catalog-db}:${ICEBERG_CATALOG_DB_PORT:-5432}/${ICEBERG_CATALOG_DB:-iceberg}?sslmode=disable
+      CATALOG_JDBC_USER: ${ICEBERG_CATALOG_USER:-iceberg}
+      CATALOG_JDBC_PASSWORD: ${ICEBERG_CATALOG_PASSWORD:-iceberg}
+      CATALOG_JDBC_DRIVER: org.postgresql.Driver
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8181/v1/config"]
+      test: ["CMD", "curl", "--fail", "http://localhost:8181/v1/namespaces"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -43,7 +68,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  iceberg-catalog:
+  iceberg-catalog-pg:
 
 networks:
   lakehouse-net:

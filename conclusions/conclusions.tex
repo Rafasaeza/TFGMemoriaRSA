@@ -5,17 +5,37 @@
 \section{Conclusions}
 \label{sec:conclusions}
 
-\textit{(TO DO)}
+This project has designed and built a platform that detects anomalous behaviour in automatically guided vehicles and gives that behaviour a name, and it leaves a working base on which further monitoring and maintenance work can stand. The path runs end to end and runs unattended: the simulator publishes VDA~5050 state, Telegraf carries it to the broker, three streaming jobs write Bronze, Silver and Gold in the lakehouse, the last of them scoring each window with the model the registry serves, the boards display the score, and the operator reviews what was flagged.
+
+The work was not approached as a modelling exercise on its own. The objectives of Chapter~\ref{chap:introduction} demanded the whole chain, and the effort went into it in proportion: the telemetry had to be generated, carried, cleansed, validated, partitioned, stored, versioned, served and displayed before a score meant anything at all. Most of the work lies in those stages rather than in the network that produces the score, and most of what was learned lies there too.
+
+The most relevant part of the design is the human-in-the-loop mechanism. Fault review folds the scored windows of one vehicle into an episode, and the operator opens that episode on the digital twin to confirm a label or to mark a false positive. A confirmed example is written back to the review store, and the two mappers are fitted again on the examples the detector currently in use has produced, with the fit recorded in MLflow. The autoencoder is not retrained by a review: the detector keeps its own history, and what the review changes is the reading of a score, not the score. In that form the platform keeps the automatic detection and the knowledge of the people who know the plant on the same record, and the interpretation of an anomaly has somewhere to grow.
+
+The limitations of that result are known. The simulation models a production cell with five vehicles, five injected faults, several channels and their noise, and it obeys the protocol of the standard. It is not a plant. A real installation carries the environmental conditions of the hall, components worn by use, a variety of operations that no scenario list exhausts, and the interaction between systems that changes what a signal means. None of that is reproduced here in full.
+
+For the same reason the measurements of Chapter~\ref{chap:testing_evaluation} do not carry over to real vehicles. Nothing in this project shows that a model fitted on the capture of the simulated fleet keeps its performance on a vehicle in service. Used in production, the detector would first need an evaluation on data representative of the conditions it would meet there.
+
+That limitation does not void the architecture or the approach. The platform is a structure that can be pointed at one industrial case: the same stages would collect and process the operational data of real equipment, and the same training and evaluation path would consume it. The transfer is a change of source and of the contract that names its channels, not a rebuild, because the pieces are joined by published interfaces and the meaning of the vehicle's traffic comes from a standard rather than from this project.
 
 \section{Future Work}
 \label{sec:future_work}
 
-The conclusions of this thesis, set against the objectives of Chapter~\ref{chap:introduction}, are left to be written once the evaluation of the detector is closed. Four limitations are already fixed by the scope of the prototype. They are recorded here so that the missing work is explicit.
+The conclusions above are set against the objectives of Chapter~\ref{chap:introduction}. What is missing is fixed by the scope of the prototype and is recorded here so that the work left is explicit. Two of the items concern the evidence behind the detector, and the rest concern what the platform would need in order to be operated.
+
+\subsection{A capture from real vehicles}
+\label{subsec:future_real_capture}
+
+The detector was fitted on the capture of the simulated fleet, and the simulator cannot reproduce a plant. The first step towards one is a study of the concrete case: the vehicles that would be watched, the sensors they actually expose, the modes in which they operate, and the mechanisms of degradation the platform is meant to find. That study is what makes an acquisition strategy possible, and the acquisition strategy is what builds a training set representative of the plant. The evaluation of the models then belongs to those conditions and not to the workstation used here, which is the difference between a score that separates the faults of a simulator and a score that separates a wearing bearing from a busy shift.
+
+\subsection{The quality of the data that teaches normal behaviour}
+\label{subsec:future_training_data}
+
+An autoencoder learns what ordinary is, so the value of its score stands or falls with the data it was fitted on. A capture from a plant carries noise, outliers, operational variation, and, worst of all, the behaviour of a degradation nobody has named yet. Preprocessing, filtering and normalisation chosen per signal reduce the first three; none of them establishes health. A degraded behaviour can present statistics close to those of ordinary operation, and a model fitted on it learns it as ordinary and stops reporting it. What the platform lacks is a way to judge a candidate training set before it is fitted, and to keep degraded behaviour out of the reference. The labels the operator confirms, held in the store of Section~\ref{subsec:future_fault_label}, are the only input of that kind the platform has today.
 
 \subsection{A central authentication service}
 \label{subsec:future_authentication}
 
-The platform does not identify its users. Grafana, MLflow, the MinIO console, QuestDB, the Node-RED editor, and the digital twin answer whoever can open the corresponding port, several of them with the development password the repository ships with. The Iceberg REST catalog goes one step further and answers on port 8181 without any credential, so a process that reaches that port can move the pointer to the current metadata of any table. The omission follows from the time available for the thesis and from the decision to build a proof of concept on a development machine, rather than a system operated in a plant.
+The platform does not identify its users. Grafana, MLflow, the MinIO console, QuestDB, the Node-RED editor, and the digital twin answer whoever can open the corresponding port, several of them with the development password the repository ships with. The Iceberg REST catalog goes one step further and answers on port 8181 without any credential, so a process that reaches that port can move the pointer to the current metadata of any table. The omission follows from the time available for the project and from the decision to build a proof of concept on a development machine, rather than a system operated in a plant.
 
 That gap is not a detail of the interface. The same pages that display a battery also inject a fault into a vehicle, promote a model onto the live stream, and read the telemetry of the fleet. Without a user there is no record of who performed the action, and no basis on which to refuse it. In a plant this would be unacceptable: the prototype already concentrates the commands that move a vehicle and the model that labels its behaviour.
 
@@ -24,7 +44,7 @@ The continuation is a single authentication service in front of these consoles. 
 \subsection{Encrypted communications}
 \label{subsec:future_tls}
 
-Vehicle state, orders, and instant actions travel as plain MQTT. The links that follow, from Telegraf to Redpanda and from the streaming jobs to MinIO and QuestDB, are likewise unencrypted, and the clients are not authenticated by a certificate. On the workstation used for this thesis the exposure is easy to overlook. On a factory network a listener can read the state of every vehicle, and a publisher can submit an order or a fault, because the broker accepts the connection.
+Vehicle state, orders, and instant actions travel as plain MQTT. The links that follow, from Telegraf to Redpanda and from the streaming jobs to MinIO and QuestDB, are likewise unencrypted, and the clients are not authenticated by a certificate. On the workstation used for this project the exposure is easy to overlook. On a factory network a listener can read the state of every vehicle, and a publisher can submit an order or a fault, because the broker accepts the connection.
 
 Protecting those hops with Transport Layer Security (TLS) is the corresponding line of work. It begins at the MQTT broker, which is the boundary shared by the vehicles and the orchestrator, and it extends to the streaming and storage connections. Encryption and the authentication service of Section~\ref{subsec:future_authentication} address different exposures, and a deployment beyond this prototype needs both: one so that a console has a user, the other so that a message on the network cannot be read or forged in transit.
 
@@ -38,6 +58,26 @@ Kubernetes is a concrete form of that deployment. The services are already conta
 \subsection{A shared store for the known-fault label}
 \label{subsec:future_fault_label}
 
-The detector classifies each window as normal, suspicious, or anomalous, and it reports the share of the reconstruction error on each contracted channel, but it does not name the fault. The operator assigns that name on the digital twin, on the episode that groups the elevated windows of one vehicle, either by writing a label or by reusing one already written. Because the time available for the thesis did not cover a table for that assignment, the browser keeps the episode and the label in its own storage.
+The detector classifies each window as normal, suspicious, or anomalous, and it reports the share of the reconstruction error on each contracted channel, but it does not name the fault. The operator assigns that name on the digital twin, on the episode that groups the elevated windows of one vehicle, either by writing a label or by reusing one already written. Because the time available for the project did not cover a table for that assignment, the browser keeps the episode and the label in its own storage.
 
 The label therefore stays on the machine where it was typed. It does not travel with the scored windows in the lakehouse, so a second browser, or the same page after the site data are cleared, cannot read it, and repeating the evaluation on another computer starts without the types already named. The continuation is a shared table that stores the episode and its label beside the scored history, so that the type remains after the browser is closed and can be read when the same capture is scored again.
+
+\subsection{Lines left open}
+\label{subsec:future_open_lines}
+
+Three questions remain around the two above, and they are related to each other. How the models behave when they are scored under conditions that were not designed for them, which is the measurement the simulation cannot give. How far the classification gains from the reviews of the operator, which is a question about the mappers and about how many confirmed examples a mapper needs before its answer is worth reading. And how an anomalous behaviour develops while it is watched, since the platform holds the windows and the episodes of one vehicle in a sequence that today only the boards read. The time available for the project did not cover them. What this project built, and what it measured, is the ground they start from, and the work is meant to continue on it.
+
+\section{Personal Reflection}
+\label{sec:personal_reflection}
+
+This project has been the most demanding thing I have taken on, in my studies and in my work alike.
+
+It was also my first contact with machine learning, a field I barely knew when I began and one that has since become the reason I want to keep learning. Beyond what I learned, the result I value most is that I found an area in which I want to develop professionally.
+
+Most of those months went into the Industrial Internet of Things (IIoT) and into the technologies needed to build an industrial data path. When I started, what I could do practically was Python and React, so every other component of the architecture had to be learned while it was being built.
+
+The technical difficulty came with a personal one. The project was carried out away from my country, in a professional environment different from the one I was used to, and in German, a language I am still learning.
+
+Those conditions made the work hard in a way that was not only technical. They also made me better at the technology, better at facing a problem I do not know how to approach, and more independent in researching it, in deciding, and in finding a way out. My German improved with them, and so did the way I work alongside a different professional culture, which I expect to matter in what comes next.
+
+More than the technical result, I take this project as a step forward in my academic, professional and personal development. It showed me how much work there is between a concept and a system that runs, and, above all, that the learning that has to continue is the one that lets me face what I do not yet know.

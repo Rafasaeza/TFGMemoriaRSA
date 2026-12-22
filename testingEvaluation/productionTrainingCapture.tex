@@ -40,7 +40,7 @@ Each mission picks up, travels, drops, and returns over a leg of the same length
 \section{Evaluation of the production capture}
 \label{sec:production_training_capture}
 
-The capture kept for training covers 11~December~2026 18:29:35~UTC to 14~December~2026 08:10:22~UTC, $61.7$~hours. The campaign was closed when the file was taken, rather than at a round $72$~hours. It holds $1{,}021{,}076$ rows for \texttt{t11} to \texttt{t15}, and it is labelled \texttt{factory-2026-12-11}.
+The capture kept for training covers 11~December~2026 18:29:35~UTC to 14~December~2026 08:10:22~UTC, $61.7$~hours. The campaign was closed when the file was taken, rather than at a round $72$~hours. It holds $1{,}021{,}077$ rows for \texttt{t11} to \texttt{t15}, and it is labelled \texttt{factory-2026-12-11}. The extra row, against the earlier count of the same span, is the last sample at 08:10:22.
 
 \begin{table}[H]
 \centering
@@ -65,14 +65,14 @@ Moving falls inside the band, and the two legs are almost equal, with empty trav
 \section{Evaluation of the training runs}
 \label{sec:production_training_runs}
 
-A run is one model fitted on the capture above. Windows are $60$ samples long with step $1$, built per vehicle, and split chronologically $80/20$ so the validation windows of a vehicle are later than its training windows. The eight channels are those of the capture. The three fits share that split: $816{,}566$ training windows and $203{,}920$ validation windows, a hidden width of $64$, a latent width of $32$, two layers and a dropout of $0.1$. Training stops after $50$ epochs or after $10$ epochs without improvement.
+A run is one model fitted on the capture above. Windows are $60$ samples long with step $1$, built per vehicle, and split chronologically $80/20$ so the validation windows of a vehicle are later than its training windows. The contracted channels are the columns marked \texttt{ml: true} in the platform schema. The LSTM in Table~\ref{tab:production_training_runs} was fitted on the nine channels of that contract, including the vibration RMS that Silver already stored for this capture. That fit holds $816{,}567$ training windows and $203{,}920$ validation windows, a hidden width of $64$, a latent width of $32$, two layers and a dropout of $0.1$. Training stops after $50$ epochs or after $10$ epochs without improvement. The GRU and the RNN rows are the earlier fits on the same capture and the same window rule, with the eight channels contracted before vibration was added, so their validation mean is the reconstruction of those eight channels.
 
-Because the three cells read the same windows, one fit is distinguished from another by the cell, by how many epochs it uses, and by how tightly it reconstructs ordinary production. Table~\ref{tab:production_training_runs} records that summary. The suspicious threshold is the mean validation reconstruction error plus two standard deviations, and the anomaly threshold is the worst validation window of the same run. They describe how far a window sits from the production the model has memorised. They do not, by themselves, say that a mechanical fault is caught or that a healthy window is spared.
+Table~\ref{tab:production_training_runs} records that summary. The suspicious threshold is the mean validation reconstruction error plus two standard deviations, and the anomaly threshold is the worst validation window of the same run. They describe how far a window sits from the production the model has memorised. They do not, by themselves, say that a mechanical fault is caught or that a healthy window is spared.
 
 \begin{table}[H]
 \centering
 \small
-\caption{Training summary of the three recurrent autoencoders fitted on the retained capture}
+\caption{Training summary of the recurrent autoencoders fitted on the retained capture. The LSTM reads the nine contracted channels. The GRU and the RNN are the earlier eight-channel fits.}
 \label{tab:production_training_runs}
 \vspace{0.2cm}
 \begin{tabular}{lrrrrrr}
@@ -80,27 +80,27 @@ Because the three cells read the same windows, one fit is distinguished from ano
 \textbf{Model} & \textbf{Parameters} & \textbf{Best epoch} & \textbf{Last epoch} & \textbf{Validation MSE} & \textbf{Suspicious} & \textbf{Anomaly} \\
 \midrule
 GRU  & $85{,}544$  & $8$  & $18$ & $0.0451$ & $0.184$ & $1.271$ \\
-LSTM & $113{,}192$ & $48$ & $50$ & $0.0151$ & $0.065$ & $0.937$ \\
+LSTM & $113{,}513$ & $50$ & $50$ & $0.0130$ & $0.066$ & $0.970$ \\
 RNN  & $30{,}248$  & $1$  & $11$ & $0.312$  & $0.839$ & $1.809$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The LSTM reaches the lowest validation error and uses almost the whole epoch budget, its best epoch being $48$. The GRU stops at epoch $18$, the best fit having been epoch $8$, and its validation error is about three times the LSTM figure. The RNN's best epoch is the first, so the remaining epochs of patience do not improve the fit, and its validation error stays about twenty times the LSTM figure. A lower pair of thresholds means that ordinary production has been packed into a tighter band. Wall-clock training on this capture was $71$ minutes for the LSTM, $39$ minutes for the GRU and $16$ minutes for the RNN.
+The nine-channel LSTM uses the whole epoch budget: the validation loss was still improving at epoch $50$, so that epoch is the best fit, and its validation mean squared error is $0.0130$. Its suspicious threshold is $0.066$ and its anomaly threshold is $0.970$. Wall-clock training of this LSTM was $42$ minutes. The GRU and the RNN figures remain those of the eight-channel fits. The GRU stops at epoch $18$, the best fit having been epoch $8$. The RNN's best epoch is the first, so the remaining epochs of patience do not improve that fit. A validation mean averaged over eight channels is a different quantity from a mean averaged over nine, so the earlier GRU and RNN errors are reported as the record of those fits. A lower pair of thresholds means that ordinary production has been packed into a tighter band. Wall-clock training of the earlier fits was $39$ minutes for the GRU and $16$ minutes for the RNN.
 
 The same fit should be repeated for each factory. The normal class here is this cell: these routes, this batch cadence and this charge policy. Another plant moves the share of charging, of waiting, and of loaded and empty travel, and the level of current, speed and temperature that counts as ordinary. A scaler and a threshold carried across from this capture would treat that other ordinary day as a deviation. The procedure above is the one to rerun there. The weights are not.
 
 \section{Evaluation of the injected faults}
 \label{sec:injected_faults}
 
-Because the thresholds in Table~\ref{tab:production_training_runs} only measure how tightly each cell reconstructs the healthy capture, the same three models were placed in turn on the live detector and shown the five faults of Table~\ref{tab:fault-effects}. One vehicle carried one fault at a time, at the console severity of one half, which is the intensity already stated for each fault in that table. A window was kept only when the vehicle was in the regime the fault can change, moving for the four mechanical faults and drawing current for the aged pack, and only when the windows immediately before the injection were still classified normal. An injection that opened on a suspicious score was discarded and repeated on a cool vehicle, because the pack of the previous vehicle was still warm and that warmth was itself enough to raise the score.
+Because the thresholds in Table~\ref{tab:production_training_runs} only measure how tightly each cell reconstructs the healthy capture, the eight-channel models were placed in turn on the live detector and shown the five faults of Table~\ref{tab:fault-effects}. The nine-channel LSTM registered after that campaign has not been placed through the same injections, so the response below remains the response of those eight-channel cells. One vehicle carried one fault at a time, at the console severity of one half, which is the intensity already stated for each fault in that table. A window was kept only when the vehicle was in the regime the fault can change, moving for the four mechanical faults and drawing current for the aged pack, and only when the windows immediately before the injection were still classified normal. An injection that opened on a suspicious score was discarded and repeated on a cool vehicle, because the pack of the previous vehicle was still warm and that warmth was itself enough to raise the score.
 
-Table~\ref{tab:injected_fault_response} records the class the detector assigned and, beside it, the peak reconstruction error on the kept windows. Each class uses the suspicious and anomaly lines of that model alone, so a peak of $0.568$ is normal for the RNN, whose suspicious line is $0.839$, while a peak of $0.075$ is suspicious for the LSTM, whose line is $0.065$.
+Table~\ref{tab:injected_fault_response} records the class the detector assigned and, beside it, the peak reconstruction error on the kept windows. Each class uses the suspicious and anomaly lines of that eight-channel model alone, so a peak of $0.568$ is normal for the RNN, whose suspicious line is $0.839$, while a peak of $0.075$ is suspicious for the eight-channel LSTM, whose line is $0.065$.
 
 \begin{table}[H]
 \centering
 \small
-\caption{Detector class and peak reconstruction error for each injected fault}
+\caption{Detector class and peak reconstruction error for each injected fault, scored by the eight-channel models}
 \label{tab:injected_fault_response}
 \vspace{0.2cm}
 \begin{tabular}{lccc}
@@ -116,4 +116,4 @@ Battery ageing   & Normal ($0.046$) & Normal ($0.051$) & Normal ($0.505$) \\
 \end{tabular}
 \end{table}
 
-The stall locks the wheel and takes the motor current to its limit, and all three cells raise an anomaly, with a peak near $160$. Gearbox wear lifts every cell into suspicious and leaves all three short of anomaly. Bearing wear crosses the suspicious line for the LSTM and the RNN and stays inside the normal band of the GRU. Because wheel wear and battery ageing leave a smaller departure than a locked rotor or added shaft friction, all three cells keep those two faults inside the normal band: the drop in rolling resistance, and the extra voltage sag under the current of a cruise, stay inside the reconstruction error each model already accepts as ordinary production. The LSTM bearing peak of $0.075$ lies just above its suspicious line of $0.065$, which makes that crossing the narrowest of the three.
+The stall locks the wheel and takes the motor current to its limit, and all three cells raise an anomaly, with a peak near $160$. Gearbox wear lifts every cell into suspicious and leaves all three short of anomaly. Bearing wear crosses the suspicious line for the LSTM and the RNN and stays inside the normal band of the GRU. Because wheel wear and battery ageing leave a smaller departure than a locked rotor or added shaft friction, all three cells keep those two faults inside the normal band: the drop in rolling resistance, and the extra voltage sag under the current of a cruise, stay inside the reconstruction error each model already accepts as ordinary production. The eight-channel LSTM bearing peak of $0.075$ lies just above its suspicious line of $0.065$, which makes that crossing the narrowest of the three.

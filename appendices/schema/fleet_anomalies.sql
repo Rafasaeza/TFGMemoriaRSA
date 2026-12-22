@@ -14,14 +14,35 @@ CREATE TABLE IF NOT EXISTS fleet_anomalies (
   warning_threshold     DOUBLE,
   anomaly_threshold     DOUBLE,
   classification        SYMBOL,
-  feat_share_vx                 DOUBLE,
-  feat_share_omega              DOUBLE,
-  feat_share_battery_voltage    DOUBLE,
-  feat_share_battery_current    DOUBLE,
+  feat_share_vx                  DOUBLE,
+  feat_share_omega               DOUBLE,
+  feat_share_battery_voltage     DOUBLE,
+  feat_share_battery_current     DOUBLE,
   feat_share_battery_temperature DOUBLE,
-  feat_share_motor_current      DOUBLE,
-  feat_share_motor_temperature  DOUBLE,
-  feat_share_motor_power_w      DOUBLE
+  feat_share_motor_current       DOUBLE,
+  feat_share_motor_temperature   DOUBLE,
+  feat_share_motor_power_w       DOUBLE,
+  feat_share_vibration_rms       DOUBLE,
+  plant_battery_voltage_p50     DOUBLE,
+  plant_battery_voltage_p05     DOUBLE,
+  plant_battery_voltage_p95     DOUBLE,
+  plant_battery_current_p50     DOUBLE,
+  plant_battery_current_p05     DOUBLE,
+  plant_battery_current_p95     DOUBLE,
+  plant_battery_temperature_p50 DOUBLE,
+  plant_battery_temperature_p05 DOUBLE,
+  plant_battery_temperature_p95 DOUBLE,
+  plant_motor_current_p50       DOUBLE,
+  plant_motor_current_p05       DOUBLE,
+  plant_motor_current_p95       DOUBLE,
+  plant_motor_temperature_p50   DOUBLE,
+  plant_motor_temperature_p05   DOUBLE,
+  plant_motor_temperature_p95   DOUBLE,
+  plant_motor_power_w_p50       DOUBLE,
+  plant_motor_power_w_p05       DOUBLE,
+  plant_motor_power_w_p95       DOUBLE,
+  plant_samples                 DOUBLE,
+  plant_span_seconds            DOUBLE
 ) TIMESTAMP(timestamp) PARTITION BY DAY TTL 7 DAYS WAL;
 
 -- CREATE IF NOT EXISTS does not add columns to a table that already exists.
@@ -34,6 +55,28 @@ ALTER TABLE fleet_anomalies ADD COLUMN feat_share_battery_temperature DOUBLE;
 ALTER TABLE fleet_anomalies ADD COLUMN feat_share_motor_current DOUBLE;
 ALTER TABLE fleet_anomalies ADD COLUMN feat_share_motor_temperature DOUBLE;
 ALTER TABLE fleet_anomalies ADD COLUMN feat_share_motor_power_w DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN feat_share_vibration_rms DOUBLE;
+
+ALTER TABLE fleet_anomalies ADD COLUMN plant_battery_voltage_p50 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_battery_voltage_p05 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_battery_voltage_p95 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_battery_current_p50 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_battery_current_p05 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_battery_current_p95 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_battery_temperature_p50 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_battery_temperature_p05 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_battery_temperature_p95 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_current_p50 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_current_p05 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_current_p95 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_temperature_p50 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_temperature_p05 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_temperature_p95 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_power_w_p50 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_power_w_p05 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_power_w_p95 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_samples DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_span_seconds DOUBLE;
 
 ALTER TABLE fleet_anomalies DROP COLUMN top_features_summary;
 ALTER TABLE fleet_anomalies DROP COLUMN top_feature_1;

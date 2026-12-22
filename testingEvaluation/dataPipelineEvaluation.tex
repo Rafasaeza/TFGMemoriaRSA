@@ -143,7 +143,7 @@ To eliminate this vulnerability permanently, a two-pronged architectural remedia
         \item \texttt{'write.metadata.delete-after-commit.enabled' = 'true'}: Instructs Spark to automatically purge obsolete metadata files synchronously upon committing new snapshots.
         \item \texttt{'write.metadata.previous-versions-max' = '100'}: Restricts the retained metadata history to the 100 most recent version files, providing an adequate optimistic concurrency validation window for maintenance tasks while bounding metadata history below 1.5~MB.
     \end{itemize}
-    \item \textbf{Decoupled Smart Maintenance Watcher Daemon:} An autonomous background service (\texttt{maintenance\_watcher.py}) was deployed to monitor MinIO S3 metadata via lightweight HTTP requests (without instantiating a heavy Spark JVM). Whenever accumulated snapshots breach 600 or metadata size exceeds 500~KB, the daemon executes an isolated \texttt{spark-submit} maintenance job to compact Parquet files and expire snapshots, fully releasing its memory upon task completion.
+    \item \textbf{Decoupled Smart Maintenance Watcher Daemon:} An autonomous background service (\texttt{maintenance\_\allowbreak watcher.py}) was deployed to monitor MinIO S3 metadata via lightweight HTTP requests (without instantiating a heavy Spark JVM). Whenever accumulated snapshots breach 600 or metadata size exceeds 500~KB, the daemon executes an isolated \texttt{spark-submit} maintenance job to compact Parquet files and expire snapshots, fully releasing its memory upon task completion.
 \end{enumerate}
 
 Following an initial administrative purge of historical orphan metadata, the immediate impact of the hardening configuration is summarised in Table~\ref{tab:pipeline_remediation}.
