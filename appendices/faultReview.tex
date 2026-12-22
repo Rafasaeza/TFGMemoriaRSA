@@ -1,0 +1,211 @@
+% !TeX root = ../main.tex
+\chapter{Fault Review Application}
+\label{app:fault_review}
+
+A reconstruction score says that a window is unusual; it does not say which part of the vehicle is failing, and it cannot tell a worn bearing from a change of driving regime. That difference can only come from a person who knows the fleet, so the platform carries one more service whose purpose is to ask. The architecture of the component is described in Section~\ref{sec:arch_fault_review} and its place in the implementation in Section~\ref{sec:fault_review_implementation}; Table~\ref{tab:fault_review_api} lists the endpoints an operator uses most. This appendix is the complete inventory behind them: what the service keeps, what it measures, what it answers to, and what an operator does with it. The Compose definition is Listing~\ref{lst:fault-review-compose}, and a worked review is Figure~\ref{fig:review-worked-example}.
+
+The service is a Python application (\texttt{docker/fault-review/}) of one container: FastAPI behind Uvicorn on port 8091, a Kafka consumer in a background thread, and one SQLite file. It has no database server and no cache to invalidate. Because it consumes the same topic as the dashboards, it needs nothing from QuestDB and keeps no copy of the telemetry beyond the seven days it keeps for itself.
+
+\section{What the service keeps}
+
+The consumer subscribes to \texttt{fleet-anomalies} in the group \texttt{fault-review-fleet-anomalies}, from the latest offset, and reads one scored window at a time: the vehicle, the classification, the score, the two thresholds, the model version that produced them, one residual share per contracted channel, and the physical percentiles of the window. A record without a usable vehicle, classification, timestamp, or score is dropped, as is a record that carries no share at all. Each accepted window is written to its own table before anything is inferred from it, which is what allows a confirmation made much later to be measured on the same numbers the detector saw.
+
+Since a fault lasts longer than one window and a regime transition usually does not, consecutive elevated windows of one vehicle are folded into a single \emph{episode}. The first \texttt{SUSPICIOUS} or \texttt{ANOMALY} window opens it, a later elevated window extends it, a window older than the last one kept is ignored, and each newer \texttt{NORMAL} window advances a counter that closes the episode after thirty of them, stamping the end with that window's timestamp. An episode therefore holds the number of windows, the highest score, the mean of each channel share, and the classification and thresholds of the most recent window. An answer given while the episode is still open is stored at once but measured later, because the analysis window of a peak needs the half that follows it: the vector is taken when the episode closes, and an episode that closed while the service was offline is measured when the container starts. Table~\ref{tab:review_schema} lists what the file holds; the episode and the incident are the two rows an operator acts on.
+
+{\footnotesize
+\begin{longtable}{@{}
+  >{\raggedright\arraybackslash}p{4.0cm}
+  >{\raggedright\arraybackslash}p{9.9cm}@{}}
+\caption{Tables of \texttt{/data/episodes.db}, the single file behind the review service.}
+\label{tab:review_schema} \\
+\toprule
+\textbf{Table} & \textbf{What it stores} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Table} & \textbf{What it stores} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{2}{r}{\textit{Continued on the next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+\texttt{episodes} & One row per grouped anomaly: identity of the vehicle, the interval, the window count, the peak class and score, the summed and squared channel shares, the score statistics, the streak of normal windows, the detector that scored it, the suggestions written by the mappers, and the label with the moment and the mapper version that stored it. \\
+\addlinespace
+\texttt{window\_log} & The scored windows the service consumed, one row per vehicle and instant, holding the score, the classification, the thresholds, the channel shares, and the physical percentiles. Written with replace semantics and pruned once an hour to the last \texttt{FAULT\_REVIEW\_WINDOW\_LOG\_DAYS} (seven). This is where a confirmation reads its analysis window, so a review does not depend on a store that expires. \\
+\addlinespace
+\texttt{examples} & One row per confirmed episode: the relevance answer, the fault name, the mean share of each channel, the frozen 34-number vector with the source and provenance of its reference, the moment of the confirmation, the versions of the mappers that were asked, and the name and version of the detector that scored the episode. \\
+\addlinespace
+\texttt{fault\_incidents} & One row per reported fault: vehicle, relevance answer, fault name, status, the four timestamps of the lifecycle, the detector that scored it, and the resolution comment. \\
+\addlinespace
+\texttt{incident\_episodes} & Which episodes belong to which incident, with the method of the association. Only \texttt{operator} is ever written: a machine never links an episode to an incident on its own. \\
+\addlinespace
+\texttt{incident\_interventions} & The maintenance actions recorded against an incident, with the type, the note, and the moment. \\
+\addlinespace
+\texttt{incident\_learning\_examples} & The vector of an incident at the moment it was labelled, its span and reference, the two labels, and whether it is \texttt{provisional} (the first answer) or \texttt{consolidated} (the answer kept after the incident was resolved or corrected). A superseded row keeps its correction time rather than being deleted. \\
+\addlinespace
+\texttt{prediction\_log} & What each mapper answered for an incident before the operator settled it, at the stage \texttt{before\_provisional}, \texttt{before\_consolidated}, or \texttt{before\_correction}, with the two distances and the two confirmed labels. This is the material the accuracy figures of the statistics tab are computed from. \\
+\addlinespace
+\texttt{review\_log} & The same comparison for a plain episode: the suggestion, the distance, and the answer. \\
+\end{longtable}
+}
+
+The file lives in the named volume \texttt{fault-review-data}, so \texttt{docker compose down} keeps every label and \texttt{-v} destroys them with the rest. The channel vocabulary is not copied into the service: it reads the ordered \texttt{ml: true} list of \texttt{schema/fleet\_features.yml}, which the container mounts read-only, so a contracted channel appears as a column of the episode, as a share, and as a dimension of the vector without an edit. A channel without a declared unit stops the service at start-up instead of presenting a number whose scale nobody recorded. Table~\ref{tab:review_env} collects the settings of the service, all of them in the environment contract.
+
+{\footnotesize
+\begin{longtable}{@{}
+  >{\raggedright\arraybackslash}p{6.0cm}
+  >{\raggedright\arraybackslash}p{2.6cm}
+  >{\raggedright\arraybackslash}p{5.3cm}@{}}
+\caption{Settings of the review service, with the default of the environment contract.}
+\label{tab:review_env} \\
+\toprule
+\textbf{Key} & \textbf{Default} & \textbf{Effect} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Key} & \textbf{Default} & \textbf{Effect} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r}{\textit{Continued on the next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+\texttt{FAULT\_REVIEW\_PORT} & 8091 & Host port of the API. \\
+\addlinespace
+\texttt{FAULT\_REVIEW\_API\_URL} & \texttt{http://fault-review:8091} & Upstream the twin proxies \texttt{/api/} to. \\
+\addlinespace
+\texttt{FAULT\_REVIEW\_WINDOW\_SECONDS} & 60 & Width of the analysis window read back for a confirmation. \\
+\addlinespace
+\texttt{FAULT\_REVIEW\_WINDOW\_MIN\_SAMPLES} & 15 & Rows that window must contain for the physical block of the vector to be measured. \\
+\addlinespace
+\texttt{FAULT\_REVIEW\_WINDOW\_LOG\_DAYS} & 7 & How long the consumed windows are kept. \\
+\addlinespace
+\texttt{FAULT\_REVIEW\_INTENSITY\_CAP} & 5 & Ceiling, in robust spreads, of each intensity term of the vector. \\
+\addlinespace
+\texttt{FAULT\_REVIEW\_DEVIATION\_CAP} & 10 & Ceiling, in robust spreads, of each physical deviation. \\
+\addlinespace
+\texttt{FAULT\_REVIEW\_DETECTOR\_STRICT} & true & Fit the mappers only on examples the detector currently in use scored. \\
+\addlinespace
+\texttt{FAULT\_REVIEW\_CONTRACT\_VERSION} & 1.0.0 & Data-contract version stamped on the run of each fit. \\
+\addlinespace
+\texttt{FAULT\_REVIEW\_DB} & \texttt{/data/episodes.db} & Path of the database, fixed in the Compose file. \\
+\end{longtable}
+}
+
+\section{What a stored vector measures}
+
+A stored label is only reusable if the numbers attached to it stay comparable across vehicles, and pooling the fleet was measured to leave the identity of a vehicle in its vector rather than its health. Each channel is therefore expressed as a deviation from the normal of \emph{that} vehicle, taken from \texttt{preprocessor/normal\_reference.json}, the artefact a training run leaves behind (Appendix~\ref{app:training_run_record}): the centre is the median of the training rows, the spread is the interquartile range over \(1.349\), and a channel is reported as the number of those spreads between the two. The reference is downloaded once per detector version and retried after five minutes while it is missing; a vehicle absent from it falls back to the scaler.
+
+Under the label \texttt{v5} the vector holds thirty-four numbers in four blocks: one mean residual share per contracted channel; four intensity terms that say how far past the thresholds the episode went; three shape terms (the share of windows that reached the anomaly tier, the spread of the dominant share, and the coefficient of variation of the score); and the median, fifth and ninety-fifth percentile of the six physical channels, read from the analysis window in the service's own log. The intensity and deviation terms are capped, because one extreme window would otherwise stretch the distance of every later episode. The provenance of the physical block is stored with the vector as \texttt{window\_log}, \texttt{carried\_forward}, or \texttt{unavailable}: a vector whose physical block came from another episode, or could not be measured, stays honest about it.
+
+\section{The two mappers}
+
+Both mappers are the same small estimator, a nearest class centroid over a robustly scaled vector, fitted inside the service rather than by a training job, because the examples are few and change one at a time. Scaling uses a robust scaler, the distance is a scaled Euclidean distance, the radius of a class is the distance of its farthest member with a floor of one spread, and a vector inside no ball is refused rather than forced into the nearest class. Two models are kept apart because the two questions have different value sets: \texttt{agv-relevance-mapper} answers \texttt{RELEVANT}, \texttt{FALSE\_POSITIVE}, or nothing, and \texttt{agv-fault-mapper} answers a fault name or \texttt{UNKNOWN\_FAULT}. Both are registered in the experiment \texttt{agv-fault-mapping} under the family \texttt{nearest-centroid}, each fit as a new version with its scaler, its decision record, and the count of examples it was fitted on.
+
+A fit is triggered by the write, not by a schedule: every confirmation, withdrawal, incident transition, or correction refits both mappers, and a change of detector version refits them without the retired cell's vectors, so a model is never fitted across two incompatible feature spaces. The answer a mapper gives an open episode is advisory and is recomputed as the episode grows; nothing is discarded because a suggestion was wrong, and the operator's answer, not the suggestion, is what becomes an example.
+
+\section{The HTTP interface}
+
+The routes of Table~\ref{tab:review_api} are the whole interface: there is no static page in this container, no authentication, and no other port. The twin reaches them through its own nginx, which forwards \texttt{/api/} to \texttt{http://fault-review:8091}, so the browser talks to one origin. The published port exists for the deployment gate and for inspection: a deployment blocks on \texttt{GET /health} answering on the host port.
+
+{\footnotesize
+\begin{longtable}{@{}
+  >{\raggedright\arraybackslash}p{6.6cm}
+  >{\raggedright\arraybackslash}p{7.2cm}@{}}
+\caption{Complete HTTP interface of the review service.}
+\label{tab:review_api} \\
+\toprule
+\textbf{Method and path} & \textbf{Behaviour} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Method and path} & \textbf{Behaviour} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{2}{r}{\textit{Continued on the next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+\texttt{GET /health} & \texttt{\{"status":"ok"\}}, the probe of the deployment gate. \\
+\addlinespace
+\texttt{GET /api/episodes} & The board. Filters on review status (\texttt{pending}, \texttt{confirmed}, anything else for all), peak class, vehicle, and label; answers the episodes, the vehicles, and the label values in use. \\
+\addlinespace
+\texttt{GET /api/episodes/\(\langle\)id\(\rangle\)/readings} & The channels of one episode, ordered by residual share, each with unit, sample count, and the three percentiles, plus the window they were read from. Answers \texttt{available: false} when the log no longer covers the episode. \\
+\addlinespace
+\texttt{POST /api/episodes/\(\langle\)id\(\rangle\)/confirm} & The answer to one episode. A relevance answer of \texttt{RELEVANT} needs a fault name or \texttt{UNKNOWN\_FAULT}; \texttt{FALSE\_POSITIVE} forbids one; an episode that belongs to an incident must be changed through that incident. The row is written, the mappers are refitted, and the answer carries the versions of both. \\
+\addlinespace
+\texttt{POST /api/episodes/\(\langle\)id\(\rangle\)/withdraw} & Returns an episode to \texttt{pending} and removes its example, refusing an episode that belongs to an incident. \\
+\addlinespace
+\texttt{POST /api/confirmations} & The same answer for a list of episodes, used by the bulk action. Answers which were confirmed, which were skipped and why, and the runs of both mappers. \\
+\addlinespace
+\texttt{GET /api/episodes/\(\langle\)id\(\rangle\)/incident-candidates} & The open incidents of that vehicle, each marked with whether it carries the same fault name and flagged \texttt{suggestion\_only}: the machine proposes, the operator decides. \\
+\addlinespace
+\texttt{GET /api/incidents}, \texttt{GET /api/incidents/\(\langle\)id\(\rangle\)} & The incidents with their episodes, interventions, and learning examples; filterable by vehicle and status. \\
+\addlinespace
+\texttt{POST /api/incidents} & Opens an incident on a confirmed episode. A false positive cannot open one, an unconfirmed episode cannot open one, and the name must be a fault name or \texttt{UNKNOWN\_FAULT}. \\
+\addlinespace
+\texttt{POST /api/incidents/\(\langle\)id\(\rangle\)/episodes}, \texttt{DELETE \dots/episodes/\(\langle\)id\(\rangle\)} & Attach a confirmed episode to an open incident, or detach it. Another vehicle, a resolved incident, and an episode already belonging elsewhere are refused. \\
+\addlinespace
+\texttt{POST /api/incidents/\(\langle\)id\(\rangle\)/transition} & Moves the incident (Table~\ref{tab:review_transitions}), or corrects its fault name when the answer was \texttt{correct\_fault}. A status the incident is not in is refused by name. \\
+\addlinespace
+\texttt{GET /api/learning/report} & What the labels have taught: counts of reviews, revisions, and withdrawals, and for each mapper the precision, recall, F1, abstention rate, and coverage, or the reason nothing can be reported yet. \\
+\addlinespace
+\texttt{GET /api/learning/detector} & The same figures cut by detector version, with the number of examples that match the version the stream is serving. \\
+\addlinespace
+\texttt{GET /api/learning/profiles} & The fitted centroid of each fault: example count, radius, dominant channel shares, and the incidents it came from. \\
+\addlinespace
+\texttt{GET /api/learning/features} & The vector contract itself: label, dimension, names, groups, the caps and window settings, the distance, and the two registered model names. \\
+\end{longtable}
+}
+
+Every route that changes an incident answers with the incident and a \texttt{warning} field, empty when the refit logged correctly and the reason it did not otherwise. A label is never lost to a registry that is briefly unreachable: it is stored first, and the fit is attempted again on the next write.
+
+{\footnotesize
+\begin{longtable}{@{}
+  >{\raggedright\arraybackslash}p{4.4cm}
+  >{\raggedright\arraybackslash}p{4.4cm}
+  >{\raggedright\arraybackslash}p{5.0cm}@{}}
+\caption{The lifecycle of an incident: the action the operator sends, the statuses it accepts, and the status it produces.}
+\label{tab:review_transitions} \\
+\toprule
+\textbf{Action} & \textbf{From} & \textbf{To} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Action} & \textbf{From} & \textbf{To} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{3}{r}{\textit{Continued on the next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+\texttt{start\_maintenance} & \texttt{OPEN}, \texttt{REOPENED} & \texttt{UNDER\_MAINTENANCE} \\
+\addlinespace
+\texttt{complete\_maintenance} & \texttt{UNDER\_MAINTENANCE} & \texttt{RESOLUTION\_PENDING} \\
+\addlinespace
+\texttt{request\_verification} & \texttt{OPEN}, \texttt{REOPENED} & \texttt{RESOLUTION\_PENDING} \\
+\addlinespace
+\texttt{confirm\_resolved} & \texttt{RESOLUTION\_PENDING} & \texttt{RESOLVED} \\
+\addlinespace
+\texttt{problem\_persists} & \texttt{RESOLUTION\_PENDING} & \texttt{OPEN} \\
+\addlinespace
+\texttt{reopen} & \texttt{RESOLVED} & \texttt{REOPENED} \\
+\addlinespace
+\texttt{correct\_fault} & any & unchanged; only the fault name moves \\
+\end{longtable}
+}
+
+\section{What the operator does}
+
+The page is \texttt{/episodes} of the twin, and it reloads itself every second, so an episode that the detector has just grouped appears without the page being touched. Four tabs divide the work: \emph{To review} holds the episodes and incidents that wait for a decision, \emph{In review} those already opened as incidents and not yet resolved, \emph{Confirmed} the settled history, and \emph{Stats} what the labels have produced. A card carries the vehicle, the class and score against the two thresholds, the window count, the channels ordered by residual share, and either the suggestion of the mapper or the names it considers nearest.
+
+Since most of what arrives is not a fault, the answer control is one select and one button: a known fault name, \emph{False alarm}, or a name typed into the box beside the list. Choosing a name that matches an open incident of that vehicle turns the button into \emph{Add to the open} that fault, which attaches the episode instead of opening a second incident. The same answer can be given to the whole board at once from the header, which is the ordinary way of clearing a morning of regime transitions. Opening a card reveals the readings behind it and the detector that produced them, and a confirmation can be withdrawn while the episode belongs to no incident.
+
+An incident is walked as four steps, decision, maintenance, verification, and closure. Maintenance takes the note the operator types, verification waits for the score to come back down, and confirming the resolution turns the provisional vector into the consolidated one, which is the example a later fault is compared with. The card keeps two things apart on purpose: the count of episodes and elevated episodes recorded since maintenance completed, and the operator's statement that the fault is gone. Since a scored window does not say whether the vehicle was moving, a normal score while the vehicle is idle is not evidence of a repair, so an incident closed against an elevated reading is shown as the disagreement it is rather than silently reconciled. If the same symptom returns after a repair, the incident is reopened rather than duplicated, and if the name was wrong, correcting it keeps the episodes, the interventions, and the audit trail and replaces only the label.
+
+The statistics tab reads the four learning routes. It reports, for each mapper, how often it was right when it answered, how often it abstained, and how much of the reviewed material it could cover, cut by the detector version that scored the examples; and it draws the profile of each fault as a radius and a set of dominant channels. Those numbers are the evidence for the claim that the loop is learning, and they are read from the same file as the labels, so no second store has to be believed.

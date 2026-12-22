@@ -14,6 +14,7 @@ include:
   - docker/utils/platform-portal/docker-compose.yml
   - docker/utils/factory-orchestrator/docker-compose.yml
   - docker/utils/digital-twin/docker-compose.yml
+  - docker/fault-review/docker-compose.yml
   - docker/stream-processing/spark/docker-compose.yml
   - docker/data-lakehouse/minio/docker-compose.yml
   - docker/data-lakehouse/iceberg-rest/docker-compose.yml

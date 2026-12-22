@@ -8,8 +8,14 @@ services:
       questdb-init:
         condition: service_completed_successfully
     environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # Consumed by the QuestDB data source provisioning file (Grafana expands
+      # ${VAR} from its own process environment inside provisioning configs).
+      QUESTDB_HOST: ${QUESTDB_HOST:-questdb}
+      QUESTDB_PG_PORT: ${QUESTDB_PG_PORT:-8812}
+      QUESTDB_READONLY_USER: ${QUESTDB_READONLY_USER:-grafana}
+      QUESTDB_READONLY_PASSWORD: ${QUESTDB_READONLY_PASSWORD:-grafana}
       GF_PATHS_PLUGINS: /opt/grafana/plugins
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
@@ -17,6 +23,13 @@ services:
       GF_DASHBOARDS_MIN_REFRESH_INTERVAL: "1s"
     ports:
       - "3000:3000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     volumes:
       - grafana-data:/var/lib/grafana
       - ./provisioning:/etc/grafana/provisioning:ro

@@ -1,6 +1,7 @@
 # Iceberg REST catalog. Spark and PyIceberg commit table metadata here.
-# The JDBC database is PostgreSQL on a volume so namespaces survive restarts.
-# Table files stay in the MinIO warehouse (ICEBERG_WAREHOUSE).
+# Catalog pointers live in PostgreSQL so Bronze, Silver, Gold and maintenance
+# can commit concurrently. Table files stay in the MinIO warehouse
+# (ICEBERG_WAREHOUSE).
 
 services:
   iceberg-catalog-db:

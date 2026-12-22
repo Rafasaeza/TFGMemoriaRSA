@@ -10,8 +10,6 @@ services:
       dockerfile: Dockerfile
     image: ml-module:0.1.0
     container_name: ml-train
-    # Match the host owner of the bind-mounted artifacts directory.
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     depends_on:
       minio:
         condition: service_healthy
@@ -24,32 +22,32 @@ services:
     networks:
       - lakehouse-net
       - ml-net
+    # CDI device, not `gpus: all`: Docker 29 aborts that flag when no AMD
+    # spec is present. The host must publish nvidia.com/gpu (see wsl/).
+    devices:
+      - nvidia.com/gpu=all
     volumes:
+      # Host bind so captures survive `docker compose down -v`.
       - ./artifacts:/app/ml-module/artifacts
       - ../../ml-common:/app/ml-common:ro
-      - ../../schema:/app/schema:ro
+      - ../../schema:/app/ml-module/schema:ro
     environment:
       - PYTHONPATH=/app/ml-module:/app/ml-common
       # Reuses the shared root .env contract; never hardcodes endpoints.
       - S3_ENDPOINT=${S3_ENDPOINT:-http://minio:9000}
       - S3_ACCESS_KEY=${S3_ACCESS_KEY:-admin}
       - S3_SECRET_KEY=${S3_SECRET_KEY:-admin123456}
-      - S3_REGION=${S3_REGION:-us-east-1}
       - ICEBERG_REST_URI=${ICEBERG_REST_URI:-http://iceberg-rest:8181}
       - ICEBERG_WAREHOUSE=${ICEBERG_WAREHOUSE:-s3a://lakehouse/iceberg}
       - ICEBERG_SILVER_TABLE=${ICEBERG_SILVER_TABLE:-lakehouse.silver.fleet_features}
-      - ML_GROUP_BY=${ML_GROUP_BY:-key}
+      - FLEET_FEATURES_SCHEMA_PATH=${FLEET_FEATURES_SCHEMA_PATH:-/app/ml-module/schema/fleet_features.yml}
       - ML_FEATURES=${ML_FEATURES:-}
-      - ML_SPLIT_STRATEGY=${ML_SPLIT_STRATEGY:-chronological}
-      - ML_SCALER_FILE=${ML_SCALER_FILE:-scaler.pkl}
       - ML_START_DATE=${ML_START_DATE:-}
       - ML_END_DATE=${ML_END_DATE:-}
       - ML_WINDOW_SIZE=${ML_WINDOW_SIZE:-60}
       - ML_WINDOW_STEP=${ML_WINDOW_STEP:-1}
+      - ML_MAX_GAP_SECONDS=${ML_MAX_GAP_SECONDS:-5.0}
       - ML_TRAIN_SPLIT_RATIO=${ML_TRAIN_SPLIT_RATIO:-0.8}
-      - ML_ARTIFACTS_DIR=${ML_ARTIFACTS_DIR:-/app/ml-module/artifacts}
-      - ML_MODEL_FILE=${ML_MODEL_FILE:-model.pt}
-      - ML_METADATA_FILE=${ML_METADATA_FILE:-training_metadata.json}
       - ML_MODEL_TYPE=${ML_MODEL_TYPE:-gru_autoencoder}
       - ML_MODEL_HIDDEN_SIZE=${ML_MODEL_HIDDEN_SIZE:-64}
       - ML_MODEL_LATENT_SIZE=${ML_MODEL_LATENT_SIZE:-32}
@@ -67,7 +65,38 @@ services:
       - ML_TRAIN_DEVICE=${ML_TRAIN_DEVICE:-}
       - MLFLOW_TRACKING_URI=${MLFLOW_TRACKING_URI:-http://mlflow:5000}
       - MLFLOW_EXPERIMENT_NAME=${MLFLOW_EXPERIMENT_NAME:-agv-anomaly-detection}
-      - MLFLOW_REGISTERED_MODEL_NAME=${MLFLOW_REGISTERED_MODEL_NAME:-agv-anomaly-detector}
+      - MLFLOW_REGISTERED_MODEL_NAME=${MLFLOW_REGISTERED_MODEL_NAME:-agv-gru-autoencoder}
+      - ML_DATASET_ID=${ML_DATASET_ID:-}
+    restart: "no"
+
+  # Optional benchmark job: evaluate a trained model against explicit files.
+  # Run explicitly with:
+  #   docker compose --profile ml run --rm ml-eval \
+  #     --eval-scenarios factory_capture=artifacts/factory-2026-11-27.parquet
+  ml-eval:
+    profiles: ["ml"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ml-module:0.1.0
+    container_name: ml-eval
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    networks:
+      - ml-net
+    devices:
+      - nvidia.com/gpu=all
+    volumes:
+      - ./artifacts:/app/ml-module/artifacts
+      - ../../ml-common:/app/ml-common:ro
+      - ../../schema:/app/ml-module/schema:ro
+    environment:
+      - PYTHONPATH=/app/ml-module:/app/ml-common
+      - FLEET_FEATURES_SCHEMA_PATH=${FLEET_FEATURES_SCHEMA_PATH:-/app/ml-module/schema/fleet_features.yml}
+      - MLFLOW_TRACKING_URI=${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+    entrypoint: ["python", "-m", "training.evaluate"]
+    command: ["--help"]
     restart: "no"
 
 networks:

@@ -2,7 +2,7 @@
 \chapter{Training Run Record}
 \label{app:training_run_record}
 
-This appendix lists what one training run of the detector writes to MLflow. The names that identify the run are those of Table~\ref{tab:mlflow-names}. A value chosen before the fit is a parameter. A value measured by the fit is a metric. The channel token is the name in the contract: \texttt{vx}, \texttt{omega}, \texttt{battery\_voltage}, \texttt{battery\_current}, \texttt{battery\_temperature}, \texttt{motor\_current}, \texttt{motor\_temperature}, and \texttt{motor\_power\_w}.
+This appendix lists what one training run of the detector writes to MLflow. The names that identify the run are those of Table~\ref{tab:mlflow-names}. A value chosen before the fit is a parameter. A value measured by the fit is a metric. The channel token is a name of the ordered machine-learning list of the contract, the columns of Table~\ref{tab:silver_schema} marked \texttt{ml: true}: at the time of the recorded run these were \texttt{vx}, \texttt{omega}, \texttt{battery\_voltage}, \texttt{battery\_current}, \texttt{battery\_temperature}, \texttt{motor\_current}, \texttt{motor\_temperature}, \texttt{motor\_power\_w}, and \texttt{vibration\_rms}. A per-channel key therefore appears once per contracted channel, and a run fitted on the earlier eight-channel contract carries eight of them.
 
 {\footnotesize
 \begin{longtable}{@{}
@@ -118,7 +118,7 @@ Metric & \texttt{scenario/}\(\langle\)name\(\rangle\)\texttt{/windows} & Windows
 \addlinespace
 Tag & \texttt{task} & \texttt{anomaly\_detection}. \\
 \addlinespace
-Tag & \texttt{model\_family} & Cell token, such as \texttt{gru}. \\
+Tag & \texttt{model\_family} & Cell token, such as \texttt{lstm}. \\
 \addlinespace
 Tag & \texttt{dataset\_id} & Same capture label as the parameter. \\
 \addlinespace
@@ -131,6 +131,8 @@ Input & \texttt{agv\_telemetry\_train} & Training windows logged as a dataset in
 Input & \texttt{agv\_telemetry\_validation} & Validation windows logged as a dataset input. \\
 \addlinespace
 Artifact & \texttt{preprocessor/scaler.pkl} & Scaler fitted on the training rows. \\
+\addlinespace
+Artifact & \texttt{preprocessor/normal\_reference.json} & Centre and spread of each channel of each vehicle, measured on the training rows: the median, and the interquartile range over \(1.349\). The review service of Appendix~\ref{app:fault_review} expresses a stored vector in these units, so a vehicle is compared with its own normal and not with the fleet. A vehicle with too few usable rows is left out and the reader falls back to the scaler. \\
 \addlinespace
 Artifact & \texttt{metadata/training\_metadata.json} & Training metadata, including the threshold baseline. \\
 \addlinespace

@@ -3,8 +3,8 @@ services:
     image: questdb/questdb:9.4.3
     environment:
       QDB_PG_READONLY_USER_ENABLED: "true"
-      QDB_PG_READONLY_USER: grafana
-      QDB_PG_READONLY_PASSWORD: grafana
+      QDB_PG_READONLY_USER: ${QUESTDB_READONLY_USER:-grafana}
+      QDB_PG_READONLY_PASSWORD: ${QUESTDB_READONLY_PASSWORD:-grafana}
       QDB_LINE_TCP_ENABLED: "false"
     ports:
       - "9000:9000"

@@ -1,7 +1,8 @@
 # 3D Digital Twin of the factory: pure VDA5050 observer (subscribe-only).
 #
-# The browser connects directly to Mosquitto over WebSockets; this container
-# only serves static files. DT_MQTT_WS_URL empty -> ws://<page host>:9883.
+# The browser connects directly to Mosquitto over WebSockets. This container
+# serves the page and proxies /api to fault-review.
+# DT_MQTT_WS_URL empty -> ws://<page host>:9883.
 
 services:
   digital-twin:
@@ -10,7 +11,7 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "${DIGITAL_TWIN_PORT:-8090}:80"
+      - "8090:80"
     environment:
       DT_MQTT_WS_URL: ${DT_MQTT_WS_URL:-}
       DT_MQTT_USERNAME: ${DT_MQTT_USERNAME:-}
@@ -20,11 +21,13 @@ services:
       DT_VDA_MANUFACTURER: ${DT_VDA_MANUFACTURER:-+}
       DT_ROBOT_LABELS: ${DT_ROBOT_LABELS:-t11=AGV_01,t12=AGV_02,t13=AGV_03,t14=AGV_04,t15=AGV_05}
       DT_STALE_AFTER_S: ${DT_STALE_AFTER_S:-5}
-      DT_ANOMALY_TOPIC: ${DT_ANOMALY_TOPIC:-}
+      FAULT_REVIEW_API_URL: ${FAULT_REVIEW_API_URL:-http://fault-review:8091}
+      PLATFORM_PORTAL_API_URL: ${PLATFORM_PORTAL_API_URL:-http://platform-portal:8080}
       # Orchestrator factory/* context (production visuals); set empty to disable.
       DT_FACTORY_TOPIC_PREFIX: ${DT_FACTORY_TOPIC_PREFIX-factory}
     depends_on:
       - mosquitto
     networks:
       - mqtt-net
+      - redpanda-net
     restart: unless-stopped

@@ -15,8 +15,7 @@ services:
       - "8080:8080"
     environment:
       WEB_PORT: "8080"
-      NODERED_PORT: ${NODERED_PORT:-1880}
-      DIGITAL_TWIN_PORT: ${DIGITAL_TWIN_PORT:-8090}
+      FAULT_REVIEW_PORT: ${FAULT_REVIEW_PORT:-8091}
     volumes:
       # Backend code mounted for development convenience.
       - ./backend/app:/app/app:ro

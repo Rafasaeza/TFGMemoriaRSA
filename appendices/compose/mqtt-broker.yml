@@ -3,7 +3,7 @@ services:
     image: eclipse-mosquitto:latest
     ports:
       - "1883:1883"
-      - "${MQTT_WS_PORT:-9883}:9883"
+      - "9883:9883"
     volumes:
       - ./mosquitto/config:/mosquitto/config
       - mosquitto-data:/mosquitto/data

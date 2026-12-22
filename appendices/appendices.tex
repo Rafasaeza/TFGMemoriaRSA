@@ -8,7 +8,7 @@ This appendix is the procedure for running the prototype on a single machine. Th
 
 \section{Prerequisites}
 
-The host needs Git and Docker Engine with the Compose plugin (\texttt{docker compose}, not the older \texttt{docker-compose} binary). A Linux host is the path used during development. The same Compose file runs under Docker Desktop on Windows through WSL2. The first start builds several images, so the machine needs a few gigabytes free for images and for the MinIO and Redpanda volumes. No GPU is required for the stack itself. A GPU is used only when a training run is launched outside the CPU image.
+The host needs Git and Docker Engine with the Compose plugin (\texttt{docker compose}, not the older \texttt{docker-compose} binary). A Linux host is the path used during development. The same Compose file runs under Docker Desktop on Windows through WSL2. The first start builds several images, so the machine needs a few gigabytes free for images and for the MinIO and Redpanda volumes. No GPU is required for the stack itself. A GPU matters only for a training run: the \texttt{ml-train} service asks Docker for the NVIDIA device \texttt{nvidia.com/gpu=all}, and the trainer uses CUDA when it is given the device and the CPU otherwise.
 
 \section{Configuration}
 
@@ -18,7 +18,9 @@ Clone the repository and enter its root. Copy the example environment file if a 
 cp .env.example .env
 \end{lstlisting}
 
-\texttt{.env.example} is the contract of host ports, topic names, and credentials. The development defaults are the ones used below (\texttt{admin} / \texttt{admin} for Grafana, \texttt{admin} / \texttt{admin123456} for MinIO). Change them in \texttt{.env} before any deployment that is not a local demonstration. Do not commit \texttt{.env}.
+\texttt{.env.example} is the contract of host ports, topic names, credentials, and model names. The development defaults are the ones used below (\texttt{admin} / \texttt{admin} for Grafana, \texttt{admin} / \texttt{admin123456} for MinIO). Change them in \texttt{.env} before any deployment that is not a local demonstration. Do not commit \texttt{.env}, and keep it identical to the contract in keys, order, and values: \texttt{make env-sync} copies the contract into the local file, \texttt{make env-check} fails when it has drifted.
+
+The contract is also what makes the stack agree on one detector. The Compose files default to a gated recurrent unit (\texttt{ML\_MODEL\_TYPE:-gru\_autoencoder}, \texttt{MLFLOW\_REGISTERED\_MODEL\_NAME:-agv-gru-autoencoder}), because every file must stand on its own; the environment file overrides both to \texttt{lstm\_autoencoder} and \texttt{agv-lstm-autoencoder}. Training therefore registers the long short-term memory model and the inference job serves that one. The two names are read again in Section~\ref{sec:manual-promote}.
 
 \section{Starting the platform}
 
@@ -28,22 +30,33 @@ From the repository root:
 docker compose up -d --build
 \end{lstlisting}
 
-Compose builds the local images (the simulator, the orchestrator, the digital twin, the health probe, and the inference job) and pulls the others. The first start is the slow one. Later starts reuse the images. When the command returns, open the digital twin at \texttt{http://localhost:8090}. A service that is still starting shows as down for a short time on the services view. Refresh until the broker, Redpanda, MinIO, QuestDB, Grafana, MLflow, and the orchestrator answer. The one-shot containers that create the bucket, the topics, and the QuestDB tables exit on their own. That is expected.
+Compose builds the images of the services that carry prototype code (the digital twin, the orchestrator, the services portal, the fault-review service, Grafana with its provisioning, the Iceberg REST catalog, the four Spark job images, and the simulator image, which the override the root file applies builds from source) and pulls the rest: the broker, Redpanda and its console, Telegraf, QuestDB, MinIO, and MLflow. The training and evaluation images belong to the \texttt{ml} profile of the next section and are not built by this command. The first start is the slow one. Later starts reuse the images. When the command returns, open the digital twin at \texttt{http://localhost:8090}: the plant view is the root page, the services catalogue is at \texttt{/services}, and the anomaly review page of Appendix~\ref{app:fault_review} is at \texttt{/episodes}. A service that is still starting shows as down for a short time on the services view. Refresh until the broker, Redpanda, MinIO, QuestDB, Grafana, MLflow, and the orchestrator answer. The one-shot containers that create the bucket, the topics, and the QuestDB tables exit on their own. That is expected.
 
 The factory anchors the five vehicles and then runs without further commands. Telemetry reaches Grafana after the Silver job has published \texttt{fleet-features} and Telegraf has written QuestDB. Anomaly scores appear only after a model version carries the \texttt{production} alias, as described in the user manual.
 
 \section{Training run}
 
-Training is the Compose profile \texttt{ml}. It is not part of \texttt{docker compose up}. MinIO and MLflow must already be healthy. The run name is built from the capture label, so pass \texttt{--dataset-id}. Dates are UTC.
+Training is the Compose profile \texttt{ml}. It is not part of \texttt{docker compose up}. The service waits for MinIO, the Iceberg catalog, and MLflow, so those must already be up. A run reads \texttt{lakehouse.silver.fleet\_features} between two dates in UTC:
 
 \begin{lstlisting}[basicstyle=\ttfamily\small,breaklines=true]
 docker compose --profile ml run --rm ml-train \
-  --dataset-id factory-2026-11-20 \
-  --start-date 2026-11-20T19:40:00Z \
-  --end-date 2026-11-23T07:50:21Z
+  --dataset-id factory-2026-12-11 \
+  --start-date 2026-12-11T18:29:35Z \
+  --end-date 2026-12-14T08:10:22Z
 \end{lstlisting}
 
-The experiment stays \texttt{agv-anomaly-detection} and the registered model stays \texttt{agv-gru-autoencoder}. Do not override those names for a run that should be comparable with the others. Windows with a gap above five seconds are dropped.
+The same fit can be made against a capture held in a file, which is how the run recorded in Appendix~\ref{app:training_run_record} was launched. \texttt{--export-dataset} writes that capture during an earlier run and \texttt{--dataset-file} reads it back instead of the lakehouse, so a fit stops depending on what the tables hold at the moment it is launched:
+
+\begin{lstlisting}[basicstyle=\ttfamily\small,breaklines=true]
+docker compose --profile ml run --rm ml-train \
+  --dataset-id factory-2026-12-11 \
+  --dataset-file artifacts/factory-2026-12-11.parquet \
+  --epochs 150
+\end{lstlisting}
+
+The capture directory is \texttt{docker/ml-module/artifacts}, which the service mounts, so a file written by one run is the input of the next. \texttt{--dataset-id} is the label of the capture: it is the suffix of the run name and it is logged as a parameter and a tag, and a run launched without it is filed under \texttt{unlabeled} and the moment it started. Every other flag falls back to the value in \texttt{.env}: a window of 60 samples taken at step 1, a chronological split that keeps 80 per cent of the rows of each vehicle for training, a hidden width of 64 and a latent width of 32 over two layers, a batch of 64, and 50 epochs. A window that contains a gap above \texttt{max\_gap\_seconds} (five) or a timestamp that is not later than its predecessor is dropped rather than padded.
+
+The experiment and the registered model are not free choices. The experiment stays \texttt{agv-anomaly-detection}, the value of \texttt{MLFLOW\_EXPERIMENT\_NAME}, and the registered model takes the name of the cell that was fitted: \texttt{agv-lstm-autoencoder} under the deployed \texttt{ML\_MODEL\_TYPE=lstm\_autoencoder}, \texttt{agv-gru-autoencoder} for a gated recurrent unit. A run registered under another name neither competes in the same table nor reaches the stream, so a candidate run should not pass \texttt{--registered-model-name} at all.
 
 \section{Stopping}
 
@@ -51,7 +64,7 @@ The experiment stays \texttt{agv-anomaly-detection} and the registered model sta
 docker compose down
 \end{lstlisting}
 
-This stops the containers and keeps the volumes: the lakehouse, QuestDB, the model registry, and the factory ledger remain. Adding \texttt{-v} deletes those volumes. Use it only when the stored telemetry and the registered models can be discarded.
+This stops the containers and keeps the volumes: the lakehouse, QuestDB, the model registry, the episode database of the review service, and the factory ledger remain. Adding \texttt{-v} deletes those volumes, and with them the captured telemetry, every registered model version, and every label an operator has entered, so it belongs to a machine whose history can be discarded. The deployment pipeline in \texttt{scripts/deploy/} refuses that flag by design. A training run started with \texttt{docker compose run} is a one-off container rather than a service of the project, and \texttt{down} was seen to leave it running: stopping the stack is not a way to abort a fit.
 
 \section{Exposed services}
 \label{sec:service_ports_ui}
@@ -69,7 +82,11 @@ Table~\ref{tab:service_ports} lists the host ports. The web interfaces are the o
 \midrule
 Node-RED & \texttt{localhost:1880} & Factory flows. Fault console at \texttt{/ui/faults}. \\
 \addlinespace
-Digital twin & \texttt{localhost:8090} & Plant view, and the services catalogue at \texttt{/services}. \\
+Digital twin & \texttt{localhost:8090} & Plant view, the anomaly review page at \texttt{/episodes}, and the services catalogue at \texttt{/services}. \\
+\addlinespace
+Services portal & \texttt{localhost:8080} & Catalogue and health probes that \texttt{/services} reads. \\
+\addlinespace
+Fault review & \texttt{localhost:8091} & Episode and incident API of Appendix~\ref{app:fault_review}. The browser reaches it through the twin. \\
 \addlinespace
 Grafana & \texttt{localhost:3000} & Dashboards. Login \texttt{admin} / \texttt{admin}. \\
 \addlinespace
@@ -136,7 +153,9 @@ The same process is driven by Node-RED at \texttt{http://localhost:1880}. The ed
 
 \section{Injecting a fault}
 
-Faults are applied from the dashboard at \texttt{http://localhost:1880/ui/faults}. Choose one vehicle, a fault type, and a severity, then inject. The severity is mapped to the intensity the simulator applies to the physics. Clearing the fault, or resetting faults, uses the same page. The missions do not change: the vehicle keeps the factory role, and the telemetry is what changes. The available faults are a mechanical stall, gearbox degradation, wheel wear, bearing degradation, a stator short circuit, and battery state-of-health degradation.
+Faults are applied from the dashboard at \texttt{http://localhost:1880/ui/faults}. Choose one vehicle, a fault, a duration in seconds, and a severity between nil and one, then inject. The severity is not itself a physical quantity: the console maps it to the intensity that the simulator applies to the physics of the chosen fault, a friction torque for the gearbox, a drop in rolling resistance for a wheel, a bearing torque, an internal-resistance multiplier for the battery, and a locked rotor for the stall, so one slider behaves correctly for every entry of the catalogue. Clearing a fault, or resetting them all, uses the same page. The missions do not change: the vehicle keeps its factory role, and the telemetry is what changes.
+
+The catalogue holds five faults, one per physical source the simulator can degrade: a mechanical stall, gearbox degradation, wheel wear, bearing degradation, and battery state-of-health degradation. Their identifiers are the camel-case names the console sends (\texttt{mechanicalStall}, \texttt{gearboxDegradation}, \texttt{wheelWear}, \texttt{bearingDegradation}, \texttt{batterySohDegradation}), and the VDA 5050 error they raise carries \texttt{DRIVE\_MOTOR\_STALL}, \texttt{DRIVE\_GEARBOX\_DEGRADED}, \texttt{DRIVE\_WHEEL\_WEAR}, \texttt{DRIVE\_BEARING\_DEGRADED}, or \texttt{BATTERY\_SOH\_DEGRADED}. Only the stall is reported at the fatal error level; the four degradations are warnings and are modelled as persistent changes of the drivetrain or of the battery, which is why they move the currents and temperatures rather than stopping the vehicle. A stator short circuit is not among them: it was asked for in the first specification of the simulator and is not implemented (Listing~\ref{lst:simulator-prompt}).
 
 \begin{figure}[ht]
   \centering
@@ -146,6 +165,13 @@ Faults are applied from the dashboard at \texttt{http://localhost:1880/ui/faults
 \end{figure}
 
 After a few seconds the effect is visible on the powertrain dashboard (current, temperature, or voltage, depending on the fault) and, once a production model is loaded, on the anomaly dashboard.
+
+\section{Reviewing an anomaly}
+
+\label{sec:manual-review}
+Since a score names nothing, the platform asks a person. Open \texttt{http://localhost:8090/episodes}: the page reloads itself every second, and \emph{To review} holds the episodes that wait for a decision together with the incidents that wait for maintenance or verification. An episode is one vehicle's run of elevated windows, not one window, so the card gives the class and the score against the two thresholds, the window count, the channels ordered by residual share, and the physical percentiles of the interval; opening it shows the readings and the model version that produced them. The answer is a single choice: a fault name already in use, a new name typed into the box beside the list, or \emph{False alarm}. Most of what arrives is not a fault, so the header offers the same answer for the whole board at once, which is the ordinary way of clearing the regime transitions of a shift.
+
+A confirmed episode may then open an incident, be attached to one already open on the same vehicle, and be walked through maintenance, verification, and closure; if the same symptom returns after a repair, that incident is reopened rather than duplicated. The \emph{Stats} tab reports what the accumulated labels have produced for the two mappers, how often each was right when it answered and how often it refused to. Appendix~\ref{app:fault_review} documents the service behind this page and its storage, Section~\ref{sec:arch_fault_review} its design, and Figure~\ref{fig:review-worked-example} works one review through.
 
 \section{Reading the dashboards}
 
@@ -207,16 +233,20 @@ MinIO at \texttt{http://localhost:9001} (\texttt{admin} / \texttt{admin123456}) 
 
 \section{Promoting a model}
 
-After the training command in Appendix~\ref{app:installation_manual}, open MLflow at \texttt{http://localhost:5000}. The run sits in the experiment \texttt{agv-anomaly-detection}. Its name has the form \texttt{gru-h64-l32-w60-} followed by the dataset label. The comparable column is \texttt{val/loss\_best}.
+\label{sec:manual-promote}
+After the training command in Appendix~\ref{app:installation_manual}, open MLflow at \texttt{http://localhost:5000}. The run sits in the experiment \texttt{agv-anomaly-detection} and is named after what was fitted: the cell, the hidden and latent widths, the window, and the capture label, so the deployed configuration produces a run called \texttt{lstm-h64-l32-w60-factory-2026-12-11}. The comparable column is \texttt{val/loss\_best}, the window counts say what the fit saw, and the note of the run repeats the interval, the split, and the architecture, which is what makes two runs judged months apart comparable. Appendix~\ref{app:training_run_record} lists every key the run writes.
 
-Registering the network creates a new version of \texttt{agv-gru-autoencoder}. Inference does not load a version merely because it is the latest. Figure~\ref{fig:manual-promote} shows the registry after a demonstration version was added: version~6 carries the manual label and has no alias, and version~5 keeps \texttt{production}. The stream continues to serve version~5. To promote a later model, set that alias on the version that should be served. Within about a minute the inference job adopts that version and its scaler together. The anomaly dashboard then starts to fill.
+Fitting a cell registers a new version of the model of that cell: \texttt{agv-lstm-autoencoder} under the deployed \texttt{ML\_MODEL\_TYPE}, \texttt{agv-gru-autoencoder} for a gated recurrent unit, and inference does not load a version merely because it is the latest. Figure~\ref{fig:manual-promote} shows the page of a registry into which a demonstration version was added: version~6 carries a manual label and no alias, version~5 keeps \texttt{production}, and the stream continues to serve version~5. In the stack as configured here the registry holds four versions of \texttt{agv-lstm-autoencoder} and \texttt{production} names version~3, which is the version the dashboards, the messages of Listing~\ref{lst:fleet-anomalies-message}, and the review service are all reading.
+
+To promote a later model, set that alias on the version that should be served, using the editor beside the \texttt{Aliases} column of the version row. The inference job asks the registry once a minute, so within about a minute it adopts that version together with its scaler and its two thresholds, and the anomaly dashboard begins to fill with the levels of the new model rather than the old one. An alias that is missing does not stop the stream: the job reports that it found no \texttt{@production} and serves the highest version number it can see, which is a reason to set the alias deliberately rather than to rely on order. The review service notices the same change and fits its two mappers again without the retired version's examples, so no model is left scoring a feature space it was not fitted on.
 
 \begin{figure}[ht]
   \centering
   \includegraphics[width=0.95\linewidth]{promotingAModel.png}
-  \caption{Model registry for \texttt{agv-gru-autoencoder}.}
+  \caption{Model registry of the experiment, taken on a gated recurrent unit whose sixth version is a demonstration copy.}
   \label{fig:manual-promote}
 \end{figure}
 
 \input{appendices/trainingRunRecord}
+\input{appendices/faultReview}
 \input{appendices/deployment}

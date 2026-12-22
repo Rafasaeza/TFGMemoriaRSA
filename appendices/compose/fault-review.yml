@@ -1,0 +1,44 @@
+# Episode record, relevance mapper, and fault-type mapper.
+# The page on FAULT_REVIEW_PORT reviews an episode. That review refits
+# agv-relevance-mapper and agv-fault-mapper in agv-fault-mapping.
+
+services:
+  fault-review:
+    image: fault-review:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${FAULT_REVIEW_PORT:-8091}:8091"
+    environment:
+      KAFKA_BROKER: ${KAFKA_BROKER:-redpanda:9092}
+      KAFKA_TOPIC_AI_ANOMALIES: ${KAFKA_TOPIC_AI_ANOMALIES:-fleet-anomalies}
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      FAULT_REVIEW_DB: /data/episodes.db
+      FAULT_REVIEW_CONTRACT_VERSION: ${FAULT_REVIEW_CONTRACT_VERSION:-1.0.0}
+      FAULT_REVIEW_DETECTOR_STRICT: ${FAULT_REVIEW_DETECTOR_STRICT:-true}
+      FAULT_REVIEW_WINDOW_SECONDS: ${FAULT_REVIEW_WINDOW_SECONDS:-60}
+      FAULT_REVIEW_WINDOW_MIN_SAMPLES: ${FAULT_REVIEW_WINDOW_MIN_SAMPLES:-15}
+      # The service's own copy of the scored windows it consumed. A confirmation
+      # reads its analysis window from that copy and not from a store that expires.
+      FAULT_REVIEW_WINDOW_LOG_DAYS: ${FAULT_REVIEW_WINDOW_LOG_DAYS:-7}
+      # Caps of the vector contract. They belong to it: a model is fitted with
+      # the caps its examples were written under, so they are pinned here rather
+      # than left to drift from the code default.
+      FAULT_REVIEW_INTENSITY_CAP: ${FAULT_REVIEW_INTENSITY_CAP:-5}
+      FAULT_REVIEW_DEVIATION_CAP: ${FAULT_REVIEW_DEVIATION_CAP:-10}
+      # Container path. The host .env value is a repository-relative path.
+      FLEET_FEATURES_SCHEMA_PATH: /app/schema/fleet_features.yml
+    volumes:
+      - fault-review-data:/data
+      - ../../schema:/app/schema:ro
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    networks:
+      - redpanda-net
+      - ml-net
+    restart: unless-stopped
+
+volumes:
+  fault-review-data:
