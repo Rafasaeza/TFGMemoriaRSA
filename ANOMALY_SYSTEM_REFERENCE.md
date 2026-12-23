@@ -26,7 +26,12 @@ rate*, *analysis window*, *two mappers*. Their code names are given once, in §1
 
 ---
 
-## 1. The two recognitions, and the three models
+## 1. The two recognitions, and the detector and two mappers
+
+*Vocabulary. The manuscript says "the detector and two mappers" and this file follows it.
+"Three models" was this file's own shorthand, retired because the manuscript's phrase carries the
+fact that matters: the mappers are not the autoencoder, and they are the only part a human label
+trains.*
 
 The system answers two different questions, with two different kinds of evidence, and the
 answer to the second never changes the first.
@@ -466,6 +471,8 @@ happen is the campaign, not another change to the mapper.
 | the two mappers | `agv-relevance-mapper`, `agv-fault-mapper`, experiment `agv-fault-mapping` |
 | acceptance ball / reject option | `class_radius()`, `SCALED_RADIUS_FLOOR`, `UNKNOWN` / `UNKNOWN_FAULT` |
 | abstention rate / coverage | `abstention_rate`, `coverage` in `GET /api/learning/report` |
+| detector isolation ("*the examples of the detector currently in use*") | `FAULT_REVIEW_DETECTOR_STRICT` → `detector_isolation_enabled()`; the example's `detector_model_name`/`_version` must equal the live one |
+| the geometry gate ("*it stays out of every fit until it is measured again*") | `vector_contract` column, `_frozen_vector()` refusal, `remeasure_stale_vectors()`, census in `GET /api/learning/report` under `vectors` |
 
 ## 11. Where the thesis text no longer matches this code
 
@@ -491,9 +498,18 @@ author, together with everything outside the appendices.
    is not the live one, the two named reasons a re-measure fails, the count of each outcome, and the
    census `GET /api/learning/report` publishes under `vectors`. `systemArchitecture` still does not
    mention them; that chapter is outside the authorised scope.
-4. The manuscript consistently says "detector and two mappers", never "three models". Either
-   phrasing is defensible, but whichever is chosen should appear in the architecture chapter with
-   the fact that they are never trained jointly.
+4. ~~The manuscript says "detector and two mappers", never "three models".~~ Closed the other way
+   round: the *file* adopted the manuscript's wording, because the manuscript was already right and
+   more precise — `systemArchitecture.tex` states that the mappers "are not the autoencoder", that
+   they are "fitted again on the examples of the detector currently in use", and that "a review does
+   not retrain the autoencoder". The flag had been written against this file's own shorthand. What the
+   chapter did not say, and now does in one sentence, is the *price* of that isolation: two stamps
+   decide what an example can teach, the detector that scored it and the vector contract its numbers
+   were written under, and an example whose stamps are no longer live keeps its answer and stays out
+   of every fit until it is measured again. The live store measured that price during the `v7`
+   deploy — 28 of 28 examples matched the live detector, 0 of 28 could be measured into the new
+   geometry, and the service logged per example *"it stays out of every fit until it is measured
+   again"*.
 5. `FEATURES.md` records an unresolved simulator-calibration problem the thesis should not inherit
    silently: `battery_temperature` reaches 101.75 °C at p99 with a median of 27.1 °C and averages
    79.6 °C while charging, because the pack has no thermal clamp (`battery_thermal_resistance_k_w =
@@ -965,7 +981,7 @@ citation to delete, not to re-word.
 
 ## 19. One-paragraph answer, if the thesis needs one
 
-Recognition is done twice and by three models that never train together: an LSTM autoencoder
+Recognition is done twice, by a detector and two mappers that never train together: an LSTM autoencoder
 turns sixty seconds of nine contracted channels into a reconstruction score, and two lines taken
 from the validation errors of normal operation — mean plus two spreads, and the worst error
 normals ever produced — turn the score into `NORMAL`, `SUSPICIOUS` or `ANOMALY`, with promotion
