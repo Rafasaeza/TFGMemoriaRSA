@@ -375,7 +375,10 @@ and 1,080 windows logged after 13:18Z all carry the vibration block, seven chann
 the newest reading `vibration_rms {p50 0.3845, p05 0.0, p95 1.53105}` mm/s. Those figures are
 consistent with the Silver channel itself over the same ten minutes (0 to 1.57 mm/s, mean
 0.67–0.75 per vehicle), so the block measures the intended quantity and no unit conversion is
-involved. Generating the bridge block from `PLANT_PROFILE_CHANNELS` closed it.
+involved. Generating the bridge block from `PLANT_PROFILE_CHANNELS` closed it (`ebb4b48`,
+applied 13:23Z): from that restart every Gold row carries the block — 205 of 205 rows written
+after 13:24Z — and the null values left in the earlier ten minutes stay null, because nothing
+re-writes a Gold row that the bridge already passed over.
 
 **What the corpus is now.** 28 refused examples from the previous geometry, kept unreadable by
 choice, and a fleet that measures every window at v7 from this restart on. Every episode the
