@@ -880,49 +880,6 @@ To make the interaction concrete, consider two typical situations an operator en
     \item \textbf{Scenario B — Confirming, repairing, and learning a real fault:} Later, \texttt{t11} develops \texttt{GearboxDegradation}. Motor current, mechanical power, winding temperature, and housing vibration rise persistently, pushing the score past the anomaly threshold. The operator opens the episode card, inspects the dominant residual shares and elevated physical deviations, and sees \texttt{UNKNOWN\_FAULT} (as no prior gearbox fault exists yet). The operator selects \texttt{GearboxDegradation} and confirms the alert, opening an \texttt{OPEN} incident and training both mappers with a provisional example. A technician services the drivetrain (\texttt{UNDER\_MAINTENANCE} $\rightarrow$ \texttt{RESOLUTION\_PENDING}), and once telemetry returns to normal, the operator confirms resolution (\texttt{RESOLVED}), consolidating the incident's vector into the permanent fault centroid.
 \end{enumerate}
 
-Figure~\ref{fig:review-worked-example} illustrates an important timing edge case recorded during live testing of Scenario~B: when the operator confirmed \texttt{GearboxDegradation} 55~seconds after the episode opened (while it was still ongoing), the 60-second window centred on the current peak (\texttt{17:49:10}) extended past the latest logged sample (\texttt{17:49:17}). Rather than inventing missing readings, the service saved the operator's label immediately, postponed incident creation, and extracted and froze the complete 60-second vector automatically once the episode closed at \texttt{17:53:12}.
-
-\begin{figure}[H]
-  \centering
-  \resizebox{!}{0.68\textheight}{%
-  \begin{tikzpicture}
-    \tikzumlset{call padding=1.6}
-    \begin{umlseqdiag}
-      \umlactor[no ddots, x=0]{Operator}
-      \umlobject[no ddots, x=5.2]{Twin}
-      \umlobject[no ddots, x=11.0]{Review}
-      \umlobject[no ddots, x=17.6, stereo=database]{Store}
-      \begin{umlcall}[dt=5, op={window at \texttt{17:48:23} opens episode},
-        type=asynchron]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=14, op={\texttt{GET /api/episodes}}, type=synchron,
-        return={open episode card (55\,s old)}]{Twin}{Review}\end{umlcall}
-      \begin{umlcall}[dt=10, op={confirm \texttt{GearboxDegradation}},
-        type=asynchron]{Operator}{Twin}\end{umlcall}
-      \begin{umlcall}[dt=13, op={\texttt{POST /confirm} at \texttt{17:49:18}},
-        type=synchron, return={label saved}]{Twin}{Review}\end{umlcall}
-      \begin{umlcall}[dt=13,
-        op={read 60\,s centred on peak \texttt{17:49:10}}, type=synchron,
-        return={log ends at \texttt{17:49:17} (incomplete)}]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=13, op={store confirmation; defer vector},
-        type=synchron, return={review row}]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=13, op={\texttt{POST /incidents}}, type=synchron,
-        return={deferred until episode closes}]{Twin}{Review}
-      \end{umlcall}
-      \begin{umlcall}[dt=17, op={normal streak at \texttt{17:53:12} closes episode},
-        type=asynchron]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=14,
-        op={read 60\,s centred on final peak \texttt{17:50:49}},
-        type=synchron, return={\texttt{17:50:19}--\texttt{17:51:19} complete}]{Review}{Store}
-      \end{umlcall}
-      \begin{umlcall}[dt=13, op={freeze 43-feature vector \& refit mappers},
-        type=synchron, return={training example stored}]{Review}{Store}\end{umlcall}
-    \end{umlseqdiag}
-  \end{tikzpicture}%
-  }
-  \caption{Worked sequence of an early operator confirmation on vehicle \texttt{t11} and deferred vector extraction.}
-  \label{fig:review-worked-example}
-\end{figure}
-
 The workflow described in this section realises use case UC-04 (Chapter~\ref{chap:requirements_analysis}, Section~\ref{sec:use_cases}), whose high-level message sequence is shown in Figure~\ref{fig:sd-classify}.
 \section{Grafana Dashboards}
 \label{sec:arch_observability}
