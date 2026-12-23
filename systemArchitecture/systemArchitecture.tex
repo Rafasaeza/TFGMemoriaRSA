@@ -641,7 +641,185 @@ Fault review is the component that keeps that record. It consumes \texttt{fleet-
   \label{fig:fault-review-architecture}
 \end{figure}
 
-Fault review maintains two categories of persistent records in SQLite: episode-level aggregates (used to render review cards and track open episodes) and a rolling local copy of every scored window consumed from \texttt{fleet-anomalies} (used to compute feature vectors upon operator review). When an episode is confirmed, the service selects the scored window whose span is centred on the peak anomaly score of the episode; if no recorded window is centred within one quarter of a window length from that peak, vector extraction is skipped rather than misaligned. Each buffered window already holds the median and tail percentiles of every plant channel together with the reconstruction score, class, thresholds, and nine per-channel error shares. Channel percentiles are expressed as deviations from the vehicle-specific normal reference artefact published alongside the active model's scaler in MLflow, removing static vehicle offsets and episode-length bias without querying QuestDB. Because the local window buffer is kept for a bounded retention period, each feature vector is frozen once at confirmation time and never recomputed from live storage.
+Fault review keeps two kinds of persistent record in SQLite. Episode-level aggregates render the review cards and track the open episodes. A rolling local copy of every scored window consumed from \texttt{fleet-anomalies}, one row per vehicle and instant, holds that window's score, class, thresholds and per-channel error shares beside the median and tail percentiles of every plant channel. The second record exists for one reason: when an operator confirms an episode, the service has to be able to say which sixty seconds the label speaks of, and to measure them from what it already holds.
+
+Why the worst sixty seconds of an episode, rather than an average over the whole of it? Because an average over the episode measures how long the fault lasted as much as how sick the machine was. Figure~\ref{fig:window-reference} draws the arithmetic: one departure of one machine, once as an episode that held two hundred scored windows and once as an episode that held a thousand. A maximum taken over those rows is higher in the long one, because more rows are more draws and the luckiest of them is luckier, and a spread follows it. Nothing about the gearbox changed, yet the two examples would sit at two distances from one another, and it is distance the mappers compare. Fixing the window at sixty seconds fixes the number of rows every example is summarised from, so one fault answers with one vector whatever its episode lasted, and duration, which is not a property of a fault, stays out of the feature space.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.86\linewidth}{!}{%
+  \begin{tikzpicture}[font=\small, >=Stealth, x=0.62cm, y=1.35cm]
+    \draw[->, draw=black!55] (0,0) -- (27.5,0);
+    \draw[->, draw=black!55] (0,0) -- (0,3.5);
+    \node[font=\scriptsize, text=black!65, anchor=north west, align=left] at (27.8,-0.1)
+      {scored windows the\\ episode happened to hold};
+    \node[font=\scriptsize, text=black!65, rotate=90, anchor=south west] at (-0.35,0.2)
+      {what the vector would carry about the fault};
+    \draw[very thick, red!70!black, smooth]
+      plot coordinates {(1.6,1.15)(3.5,1.75)(6,2.05)(9,2.3)(13,2.5)(18,2.62)(25,2.7)};
+    \node[font=\scriptsize, text=red!70!black, anchor=south west, align=left] at (12.4,2.78)
+      {a summary taken over the whole episode:\\ more rows, a higher maximum, a wider spread};
+    \draw[very thick, blue!70!black, smooth]
+      plot coordinates {(1.6,1.2)(3.5,1.24)(6,1.19)(9,1.23)(13,1.2)(18,1.22)(25,1.21)};
+    \node[font=\scriptsize, text=blue!60!black, anchor=north west, align=left] at (12.4,1.12)
+      {the same fault over the sixty seconds fixed on\\ its worst window: sixty rows, always};
+    \draw[<->, draw=black!60, thick] (21.5,1.22) -- (21.5,2.66);
+    \node[font=\scriptsize, text=black!70, anchor=west, align=left] at (21.9,1.9)
+      {one fault,\\ two readings};
+  \end{tikzpicture}%
+  }
+  \caption{One fault read two ways: the whole episode against one fixed window.}
+  \label{fig:window-reference}
+\end{figure}
+
+The window is fixed on the worst scored row of the episode, and not on its first row or on its middle, for a reason of the same kind. What the log holds are summaries, percentiles over the samples each window scored, and the percentiles of overlapping spans cannot be merged afterwards: the mean of two medians is not the median of the union. So one window is chosen, its own percentiles are used, and no request goes to QuestDB, which is what keeps a card that waited a week for its operator measurable after the time-series store dropped those rows. The two halves are kept equal on purpose. The half before the peak is the ramp into the departure, the half after is what the departure did to the plant, and the choice rests on the data alone, so two operators confirming one episode freeze the same numbers.
+
+Which window it is follows from how the log is written. The detector emits one scored window per sample, and a window summarises the samples that end at its own instant, so its centre sits half a window before its timestamp. The window the vector is named for is therefore the one whose centre falls nearest the peak, which is the window recorded thirty seconds after it and never the window that scored the peak: those sixty seconds lie wholly before that instant and hold none of the seconds that followed. A quarter of a window, fifteen seconds, is how far off a centre may be and still be called that window. Further off, the seconds it measured cover too few of the sixty for its numbers to stand for them, and the honest answer is that there is no measurement.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{0.98\linewidth}{!}{%
+  \begin{tikzpicture}[
+    font=\small, x=0.085cm, y=1.15cm,
+    bar/.style={draw=#1, fill=#1!12, rounded corners=2pt, line width=0.7pt},
+    ctr/.style={draw=#1, fill=#1, diamond, inner sep=1.6pt},
+    off/.style={<->, draw=#1, thick},
+    lbl/.style={font=\footnotesize, inner sep=2pt},
+    wname/.style={font=\scriptsize\bfseries, anchor=east, inner sep=2pt,
+                  text width=2.9cm, align=right},
+    verdict/.style={font=\scriptsize\bfseries, anchor=west, inner sep=2pt},
+  ]
+    \fill[gray!10] (-15,0.95) rectangle (15,-5.35);
+    \draw[gray!55, dashed] (-15,0.95) -- (-15,-5.35);
+    \draw[gray!55, dashed] (15,0.95) -- (15,-5.35);
+    \node[lbl, anchor=south, text=black!65] at (0,1.44)
+      {a centre may sit at most $15$\,s from the peak: a quarter of the window};
+    \node[diamond, draw=black!70, fill=black!70, inner sep=1.4pt] at (-12,1.05) {};
+    \node[lbl, anchor=east, text=black!70] at (-15,1.05)
+      {centre of the sixty seconds that window summarised};
+    \draw[line width=1.1pt] (0,-5.35) -- (0,1.04);
+    \node[lbl, anchor=south, font=\small\bfseries] at (0,1.06) {peak};
+
+    \node[wname] at (-63,-0.2) {what the vector is named for};
+    \filldraw[bar=blue!70!black] (-30,0) rectangle (30,-0.42);
+    \node[lbl, text=blue!60!black, anchor=west] at (32,-0.21)
+      {thirty seconds either side of the peak};
+
+    \node[wname] at (-63,-1.2) {the window that scored the peak};
+    \filldraw[bar=red!70!black] (-60,-1) rectangle (0,-1.42);
+    \node[ctr=red!70!black] at (-30,-1.21) {};
+    \draw[off=red!70!black] (-30,-1.72) -- (0,-1.72);
+    \node[lbl, text=red!70!black, anchor=north] at (-15,-1.75) {centre $30$\,s off};
+    \node[verdict, text=red!70!black] at (2,-1.21) {refused: $30$ of the $60$\,s};
+
+    \node[wname] at (-63,-2.2) {recorded at peak $+15$\,s};
+    \filldraw[bar=green!45!black] (-45,-2) rectangle (15,-2.42);
+    \node[ctr=green!45!black] at (-15,-2.21) {};
+    \node[verdict, text=green!40!black] at (17,-2.21) {widest offset still allowed};
+
+    \node[wname] at (-63,-3.2) {recorded at peak $+30$\,s};
+    \filldraw[bar=blue!70!black, line width=1.2pt] (-30,-3) rectangle (30,-3.42);
+    \node[ctr=blue!70!black] at (0,-3.21) {};
+    \node[verdict, text=blue!65!black] at (32,-3.21) {the one that is measured};
+
+    \node[wname] at (-63,-4.2) {recorded at peak $+45$\,s};
+    \filldraw[bar=green!45!black] (-15,-4) rectangle (45,-4.42);
+    \node[ctr=green!45!black] at (15,-4.21) {};
+    \node[verdict, text=green!40!black] at (47,-4.21) {widest offset still allowed};
+
+    \node[wname] at (-63,-5.2) {recorded at peak $+60$\,s};
+    \filldraw[bar=red!70!black] (0,-5) rectangle (60,-5.42);
+    \node[ctr=red!70!black] at (30,-5.21) {};
+    \draw[off=red!70!black] (0,-5.72) -- (30,-5.72);
+    \node[lbl, text=red!70!black, anchor=south] at (15,-5.70) {centre $30$\,s off};
+    \node[verdict, text=red!70!black] at (62,-5.21) {refused: $30$ of the $60$\,s};
+
+    \draw[-{Stealth[length=2.6mm]}, draw=black!60] (-68,-5.95) -- (78,-5.95);
+    \foreach \t in {-60,-45,-30,-15,0,15,30,45,60} {
+      \draw[draw=black!60] (\t,-6.05) -- (\t,-5.85);
+      \node[lbl, anchor=north, text=black!70] at (\t,-6.08)
+        {\ifnum\t=0 peak\else\ifnum\t<0\the\numexpr\t\relax\else $+\t$\fi\fi};}
+    \node[lbl, anchor=north west, text=black!70] at (80,-6.05) {seconds};
+  \end{tikzpicture}%
+  }
+  \caption{Sixty seconds fixed on the worst window, and the recorded windows it refuses.}
+  \label{fig:window-selection}
+\end{figure}
+
+The tolerance is not there for a healthy log. One row per vehicle and second puts a centre within half a second of the peak almost always. It is there for the gaps, and Figure~\ref{fig:window-cases} shows the three outcomes a confirmation can meet. A log in one piece measures. An episode answered while it is still open has nothing to measure yet, because the thirty seconds after the peak have not happened, so the answer is kept, the example waits without a vector beside it, and the measurement is taken when the episode closes and the peak of the whole episode is read again. A log that lost those seconds measures nothing at all: the vector is refused whole and its provenance reads \texttt{unavailable}. A window never lends its percentiles to the seconds beside it, and a vector is never rebuilt from a store that expires.
+
+\newcommand{\combrow}[3]{%
+  \pgfmathtruncatemacro{\n}{(#3-(#2))/1.05}%
+  \foreach \k in {0,...,\n} {%
+    \pgfmathsetmacro{\xx}{#2+\k*1.05}%
+    \node[diamond, inner sep=0.7pt, draw=black!55, fill=black!30] at (\xx,#1) {};}%
+}
+\newcommand{\bandrow}[1]{%
+  \fill[gray!10] (-15,#1-0.46) rectangle (15,#1+0.46);
+  \draw[gray!55, dashed] (-15,#1-0.46) -- (-15,#1+0.46);
+  \draw[gray!55, dashed] (15,#1-0.46) -- (15,#1+0.46);}
+\newcommand{\timetick}[2]{%
+  \draw[-{Stealth[length=2.2mm]}, draw=black!55] (#1,#2) -- (52,#2);
+  \foreach \t in {-30,-15,0,15,30,45} {
+    \draw[draw=black!55] (\t,#2-0.13) -- (\t,#2+0.13);
+    \node[font=\scriptsize, anchor=north, text=black!65] at (\t,#2-0.15)
+      {\ifnum\t=0 peak\else\ifnum\t<0\the\numexpr\t\relax\else $+\t$\fi\fi};}}
+\newcommand{\peakline}[1]{\draw[line width=1pt] (0,#1-0.5) -- (0,#1+0.72);}
+\begin{figure}[H]
+  \centering
+  \resizebox{0.98\linewidth}{!}{%
+  \begin{tikzpicture}[font=\small, x=0.13cm, y=0.95cm]
+    \begin{scope}[shift={(0,0)}]
+      \bandrow{0}\timetick{-56}{0}\peakline{0}
+      \combrow{0}{-52}{46}
+      \node[diamond, inner sep=2pt, draw=blue!70!black, fill=blue!70!black] at (0.35,0) {};
+      \filldraw[draw=blue!70!black, fill=blue!70!black!12, rounded corners=2pt]
+        (-30,0.66) rectangle (30,1.12);
+      \node[font=\scriptsize, text=blue!60!black, anchor=south] at (0,1.16)
+        {the window that is measured: these sixty seconds};
+      \node[font=\small\bfseries, anchor=south west] at (-56,1.62)
+        {(a) a healthy log: one scored window per second};
+      \node[font=\scriptsize, text=black!80, anchor=north west, text width=15.2cm, align=left]
+        at (-56,-0.95)
+        {Centres follow one another every $1.05$\,s, so one always falls within half a second of the
+         peak. A log in one piece never needs the fifteen-second band; the gaps do.};
+    \end{scope}
+
+    \begin{scope}[shift={(0,-4.3)}]
+      \bandrow{0}\timetick{-56}{0}\peakline{0}
+      \combrow{0}{-52}{-30}
+      \draw[draw=red!70!black, line width=0.9pt] (-30,-0.52) -- (-30,0.95);
+      \node[font=\scriptsize, text=red!70!black, anchor=south] at (-30,0.98)
+        {last recorded window};
+      \node[font=\small\bfseries, anchor=south west] at (-56,1.62)
+        {(b) confirmed on the peak: nothing to measure yet};
+      \node[font=\scriptsize, text=black!80, anchor=north west, text width=15.2cm, align=left]
+        at (-56,-0.95)
+        {The newest centre sits at $-30$\,s, because the thirty seconds after the peak have not been
+         recorded, and the band is empty. The answer is kept and the measurement waits for the close.};
+    \end{scope}
+
+    \begin{scope}[shift={(0,-8.4)}]
+      \bandrow{0}\timetick{-56}{0}\peakline{0}
+      \combrow{0}{-52}{-31}
+      \combrow{0}{31}{46}
+      \draw[draw=red!70!black, densely dotted, line width=0.9pt] (-26,0) -- (28,0);
+      \node[font=\scriptsize, text=red!70!black, anchor=south east] at (-2,0.18) {gap in the log};
+      \node[font=\small\bfseries, anchor=south west] at (-56,1.62)
+        {(c) a gap in the log: the vector is refused};
+      \node[font=\scriptsize, text=black!80, anchor=north west, text width=15.2cm, align=left]
+        at (-56,-0.95)
+        {The service was down over those seconds, or the log pruned them
+         (\texttt{FAULT\_REVIEW\_WINDOW\_LOG\_DAYS}). With no centre in the band there is no
+         measurement to take and none is invented.};
+    \end{scope}
+  \end{tikzpicture}%
+  }
+  \caption{The three outcomes of reading the analysis window from the local log.}
+  \label{fig:window-cases}
+\end{figure}
+
+Each buffered window already holds the median and tail percentiles of every plant channel together with the reconstruction score, class, thresholds, and nine per-channel error shares. Channel percentiles are expressed as deviations from the vehicle-specific normal reference artefact published alongside the active model's scaler in MLflow, removing static vehicle offsets and episode-length bias without querying QuestDB. What was measured is frozen once, at the moment it is measured, and it keeps the window it came from beside it.
 
 The operator workflow forms a two-stage state machine, illustrated in Figure~\ref{fig:fault-review-lifecycle}. In the first stage, an episode opens upon the first elevated window for a vehicle, accumulates aggregates while open, and closes after a consecutive run of normal windows; closed episodes remain pending until reviewed, as unreviewed episodes are never expired or assumed to be false alarms. Confirming an episode freezes its feature vector and updates the corresponding mapper. If an operator submits a label while an episode is still open—before the post-peak half of the analysis window has been recorded—the confirmation is stored immediately, while vector extraction is deferred until the episode closes. Confirmations may also be withdrawn, returning the episode to the pending list and removing its training example. In the second stage, only episodes confirmed as relevant open a maintenance incident, which progresses through \texttt{OPEN}, \texttt{UNDER\_MAINTENANCE}, \texttt{RESOLUTION\_PENDING}, and \texttt{RESOLVED} (with a \texttt{REOPENED} transition if the fault recurs).
 

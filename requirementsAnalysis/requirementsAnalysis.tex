@@ -616,7 +616,7 @@ UC-02, UC-09, UC-10, UC-11, UC-03 and UC-05 are one live path. The fleet publish
 \subsection{Classify anomaly}
 \label{subsec:sd-classify}
 
-UC-04 starts once UC-03 has published an anomalous window to \texttt{fleet-anomalies}. The fault-review service consumes and buffers these windows locally, grouping consecutive elevated readings of the same vehicle into an episode without querying QuestDB. Through the digital twin interface, the operator inspects the episode readings and either marks the episode as a false positive or confirms a fault label. Upon confirmation, the service extracts the peak-centred analysis window, normalises its channel percentiles against the baseline reference artefact retrieved from MLflow for the active model version, persists the frozen feature vector, and refits both the relevance and fault mappers. The detailed lifecycle states and edge cases (such as early confirmations while an episode is still open) are specified in Chapter~\ref{chap:system_architecture}, Section~\ref{sec:arch_fault_review}.
+UC-04 starts once UC-03 has published an anomalous window to \texttt{fleet-anomalies}. The fault-review service consumes and buffers these windows locally, grouping consecutive elevated readings of the same vehicle into an episode without querying QuestDB. Through the digital twin interface, the operator inspects the episode readings and either marks the episode as a false positive or confirms a fault label. Upon confirmation, the service extracts the peak-centred analysis window, normalises its channel percentiles against the baseline reference artefact retrieved from MLflow for the active model version, persists the frozen feature vector, and refits both the relevance and fault mappers.
 
 \begin{figure}[H]
   \centering
@@ -636,17 +636,15 @@ UC-04 starts once UC-03 has published an anomalous window to \texttt{fleet-anoma
       \begin{umlcall}[dt=5, op={show episode}, type=asynchron]{Twin}{Operator}\end{umlcall}
       \begin{umlcall}[op={open readings}, type=asynchron]{Operator}{Twin}\end{umlcall}
       \begin{umlcall}[dt=6, op={\texttt{GET /readings}}, type=synchron, return={percentiles}]{Twin}{Review}\end{umlcall}
-      \begin{umlfragment}[type=alt, label={the answer}, inner xsep=14, inner ysep=2]
-        \begin{umlcall}[dt=15, op={confirm label}, type=asynchron]{Operator}{Twin}\end{umlcall}
+      \begin{umlcall}[dt=15, op={confirm label}, type=asynchron]{Operator}{Twin}\end{umlcall}
+      \begin{umlfragment}[type=alt, label={the answer}, inner xsep=14, inner ysep=6]
         \begin{umlcall}[dt=8, op={\texttt{POST /confirm}}, type=synchron, return={label}]{Twin}{Review}\end{umlcall}
         \begin{umlcall}[op={read window}, type=synchron, return={plant percentiles}]{Review}{Store}\end{umlcall}
         \begin{umlcall}[dt=6, op={read normal\textunderscore reference}, type=synchron, return={centre, spread}]{Review}{MLflow}\end{umlcall}
         \begin{umlcall}[op={freeze vector}, type=asynchron]{Review}{Store}\end{umlcall}
         \begin{umlcall}[op={refit mappers}, type=asynchron]{Review}{MLflow}\end{umlcall}
-        \umlfpart[{answered through an incident}]
-        \begin{umlcall}[dt=8, op={refuse}, type=asynchron]{Review}{Twin}\end{umlcall}
-        \umlfpart[{no answer}]
-        \begin{umlcallself}[dt=8, op={the fit is not started}]{Review}\end{umlcallself}
+        \umlfpart[{the episode already belongs to an incident}]
+        \begin{umlcall}[dt=36, op={\texttt{POST /confirm}}, type=synchron, return={refused}]{Twin}{Review}\end{umlcall}
       \end{umlfragment}
     \end{umlseqdiag}
   \end{tikzpicture}%
