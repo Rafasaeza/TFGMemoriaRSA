@@ -385,6 +385,73 @@ choice, and a fleet that measures every window at v7 from this restart on. Every
 campaign answers from here yields a 43-column vector, and none of them will ever need
 re-measuring.
 
+### 9.2 What the two lines have actually done, measured on the live store
+
+Read from `GET /api/learning/report`'s own backing store (`/data/episodes.db` inside the running
+container, read-only) over the 157,283 windows the service still logs, which is every window from
+2026-12-22T17:13Z onwards — the service keeps seven days, so this is the whole observable period, not
+a sample of it. These numbers matter more than any other measurement in this file, because they are
+the only place where the detector's decision lines meet a human label.
+
+| Reading | Value | Meaning |
+|---|---|---|
+| frozen lines in the running detector | `warning = 0.0657`, `anomaly = 0.9697` | the two constants every classification below is made against |
+| classifications published | 155,326 `NORMAL`, 1,957 `SUSPICIOUS`, **0 `ANOMALY`** | 1.24 % of windows were elevated; the tier that "drives action" has not fired in any window this store can see |
+| windows whose score exceeded the anomaly line | 2 (t15, 08:42:16.6Z at 1.1649 and 08:42:17.7Z at 1.2565) | consecutive, on one vehicle, and suppressed: the escalation rule asks for three |
+| the episode those two windows belong to | 54 windows, peak 1.2565, answered **`FALSE_POSITIVE`** | the only two above-line moments the platform has ever seen were reviewed as noise |
+| the three human-named faults | peaks 0.3414, 0.4189, 0.5571; `anomaly_window_count = 0` on all three | every confirmed fault sat between the two lines: above warning, below anomaly |
+| mapper answers on those 25 cards (`review_log`) | abstained 20 (17 of them later confirmed false alarms, **3 of them the named faults**), answered `FALSE_POSITIVE` 4 — and all four were confirmed false alarms; answered `RELEVANT` **0**; one card scored with no mapper available | coverage is 4 of 24 scored cards, and every answer it volunteered was the majority class |
+| mapper answers on the three consolidated incidents (`prediction_log`, 6 predictions) | `UNKNOWN_FAULT` on all six, at both the provisional and the consolidated stage | the fault mapper has never produced a name; all three were later called `GearboxDegradation` |
+| episodes | 29 over two days (12 on 22-Dec, 17 on 23-Dec); all 29 peaked at `SUSPICIOUS` | the whole review corpus is warning-tier |
+| answers | 22 `FALSE_POSITIVE`, 3 `RELEVANT`, 4 unanswered | the warning line's precision as seen by a human: 3 of the 25 answered |
+
+Four things follow from the table, and the last two are the ones to say out loud at a defence.
+
+**The anomaly line has never been validated against a label, and it currently sits in the wrong
+place.** Not "the line is wrong" — with 2 exceedances and 3 named faults, nothing about its
+placement can be *shown* yet, and §16 asks for the score distributions of normals and of injected
+faults in the same units precisely so that this sentence can be written with a figure in it. But
+the observed arrangement is the bad one: the line is above every confirmed fault and below one
+false alarm. Nothing in the current pipeline would notice that, because nothing compares the
+score against a label; the campaign must.
+
+**The cost of a streak constant is now measured once.** Two consecutive windows above the anomaly
+line were suppressed by the rule that asks for three, on an episode a human then called noise.
+That single case is the whole argument for reporting the trade-off rather than the constant: the
+same rule that bought "zero false anomalies published" also has, once already, withheld the tier
+from the platform's highest-scoring moment — and whether that was the right outcome is currently
+answered by one operator's click, not by a measurement.
+
+**The queue's problem is not its load.** At 12 and 17 cards a day for one reviewer on a five-vehicle
+fleet, roughly 1.4 an hour, the review queue is nowhere near the alarm-rate envelope published for
+operator consoles (IEC 62682:2022 ed. 2.0, cl. 16.3 and its metric table: about six annunciated
+alarms per console-hour is "very likely acceptable", about twelve the maximum manageable, plus
+targets for peak rate, floods, chattering and stale items). Transferring that standard's *numbers*
+to an AGV review queue would be a category error — it is written for a control room in the process
+industries, and this queue is not an alarm system in that sense. What transfers is the structure it
+requires, and the platform has none of it: an alarm philosophy that says what an alarm means here
+and what a card on this queue asks the reviewer to do, a priority rule, a stale rule (nothing times
+how long a card waits, although the window log's seven-day retention silently bounds how long one
+*can* wait before its vector can no longer be measured), and the practice of monitoring performance
+against targets, which cl. 16.2 states as a requirement in the imperative. The queue is small, so
+this is cheap to add, and it is the difference between "a human reviews the anomalies" and "the
+review step is measured".
+
+**The reject option has so far bought nothing, because it has never been asked to earn anything.**
+The two tables that exist precisely to answer this — `review_log` for the episode stage,
+`prediction_log` for the incident stage — record what the mappers did when they were asked. The
+relevance mapper was scored on 24 of the 25 cards and answered four of them: four times
+`FALSE_POSITIVE`, four times correctly, and **never once `RELEVANT`**; on the three cards a human
+went on to name, it abstained. The fault mapper abstained on all six incident predictions it was
+asked for, at both the provisional and the consolidated stage, and all three incidents were then
+named `GearboxDegradation` by a person. The consequence for reporting is exact: on this corpus the
+mapper's four confident answers are a subset of what the rule *"always say false alarm"* gets right
+22 times out of 25, so no number available today can distinguish a learned reject rule from a
+constant answer, and no claim about classification can be made until the campaign supplies positives
+the mapper has not already refused. That is not evidence the design is wrong — refusing is the
+designed behaviour, and this is a corpus of three named faults. It is why the next thing that has to
+happen is the campaign, not another change to the mapper.
+
 ## 10. Vocabulary: thesis term → code artefact
 
 | Thesis term | Code / artefact |
@@ -436,12 +503,14 @@ agent). The claims below are in the manuscript as it stands and are now untrue o
 
 The design is judged against four frames, chosen because each governs a different part of
 the system. All citations were resolved on 2026-12-23; the ledger in §18 records which were
-verified against Crossref, arXiv or the publisher directly and which are **not safe to cite**
-as they reached this file. Two of the review inputs arrived with wrong author attributions,
-which is why the ledger is explicit: the point-adjust paper is **Kim, Choi, Choi, Lee & Yoon
-(2022)**, not "Kim, Atik & Thiele", and the paper at arXiv:2308.13068 is **Sehili & Zhang**,
-not Wagner. A thesis that cites either in the received form is citing a paper that does not
-exist.
+verified against Crossref, arXiv, the publisher or a published standard preview and which are **not
+safe to cite** as they reached this file. Two of the review inputs arrived with wrong author
+attributions and a third with two factual claims about this codebase that the code refutes, which is
+why the ledger is explicit rather than merely long: the point-adjust paper is **Kim, Choi, Choi, Lee
+& Yoon (2022)**, not "Kim, Atik & Thiele", and the paper at arXiv:2308.13068 is **Sehili & Zhang**,
+not Wagner. A thesis that cites either in the received form is citing a paper that does not exist.
+Every standard sentence quoted below is quoted from a published preview, with its clause number, so
+that it can be checked against the purchased text rather than taken on trust.
 
 | Frame | Governs | Used here for |
 |---|---|---|
@@ -470,10 +539,10 @@ on a measurement says where.
 
 | Element | Verdict | Reasoning |
 |---|---|---|
-| Two thresholds frozen from the validation error distribution | **Defensible, with a stated failure mode** | Thresholds from normal-data error statistics are the published default. Two honest weaknesses: `mean + 2σ` assumes a light tail that a squared-error distribution does not have (a quantile would not), and `max` of the validation set is a single order statistic of 203,920 draws — it is a sample maximum, not a property of the machine. |
+| Two thresholds frozen from the validation error distribution | **Defensible in kind, and the weakest numbers in the system as reported** | Thresholds from normal-data error statistics are the published default. Three honest weaknesses. `mean + 2σ` assumes a tail a squared-error score does not have, and the Gaussian assumption on reconstruction error is the specific thing an EVT-based detection-rule paper exists to refute (Davis, Raina & Jagannathan 2019). `anomaly = max` of the validation set is a single order statistic of 203,920 second-by-second windows: read as a quantile it *is* a false-alarm specification of about one in 203,921 windows, but only under exchangeability with the validation data, and consecutive one-second windows are strongly dependent, so the achieved rate is unknown — and it is not measured or reported anywhere. The published form of this step estimates a tail and then sets the line *from a stated target rate* (Siffer et al. 2017; Vignotto & Engelke 2020), which is what lets the same number be quoted back as a false-alarm rate per vehicle-day. Reporting the line without that is a threshold nobody can audit. |
 | Frozen at training time, versioned with the model | **Sound** | Reproducibility, and a sliding baseline would absorb the very fault it is meant to reveal. The consequence is that a new route, a new duty cycle or battery ageing moves the score distribution while the line does not move — so the decision needs the drift monitor of §15.6, not a different threshold rule. |
 | One line for the whole fleet | **Questionable** | Stage 2 measured that per-vehicle normalisation is the only variant whose held-out-vehicle number survives (0.816 invariant, against 0.868 collapsing to 0.789 when pooled). The same argument applies to the stage-1 score, and it is not applied there. Per-vehicle score distributions should at least be shown. |
-| Escalation after 5 / 3 consecutive windows | **Sound in kind, and better evidenced than most of the design** | Streak confirmation is ordinary alarm-chatter suppression, and here the numbers are measured from the platform's own false positives (half ≤ 2 windows, 90 % ≤ 7) rather than chosen. What is missing is the trade-off curve: state the false-alarm rate that the streak buys and the detection latency it costs, instead of asserting two constants. |
+| Escalation after 5 / 3 consecutive windows | **Sound in kind, and better evidenced than most of the design** | Streak confirmation is ordinary alarm-chatter suppression, and here the numbers are measured, not chosen: `DEFAULT_WARNING_PERSISTENCE_WINDOWS = 5` and `DEFAULT_ANOMALY_PERSISTENCE_WINDOWS = 3` carry a code comment recording the measurement — on the 1,02 M-window `factory-2026-12-11` baseline every false-positive episode sat on a regime transition, half of them were at most two windows long and 90 % at most seven, while injected faults held the error elevated for their whole duration. *A review that says these constants have no run-length analysis behind them is wrong.* What is missing is the trade-off curve: state the false-alarm rate the streak buys and the detection latency it costs, instead of asserting two constants. |
 
 ### 13.3 The 43-column vector
 
@@ -494,8 +563,8 @@ on a measurement says where.
 | Element | Verdict | Reasoning |
 |---|---|---|
 | Nearest-centroid prototypes on a robust-scaled hand-built vector | **Defensible at n = tens, and the literature prefers it** | Simple prototypes are the few-shot workhorse and deep tabular models lose at this scale (Grinsztajn 2022). What is missing is any comparator: one 1-NN on the same space, or ROCKET with a linear head as an upper bound, would make the choice evidenced rather than asserted. |
-| Acceptance ball sized by the class's farthest member | **Honest, and known to be the wrong estimator long-term** | Its cost is measured in the code's own comment (naming 48 % → 19 % as a class grows from 8 to 30 examples) and the better rule is named (a quantile with a margin against the second-nearest name). The defect to report is that this is *not the standard reject rule*: a distance threshold set by the farthest training point is not a calibration and does not converge — a conformal or risk-controlling threshold is the published form. |
-| Reporting abstention as coverage rather than as error | **Sound, and better than most published AD work** | A refusal and a wrong name are different failures; the scores travel with coverage. What must be added is the risk-coverage curve over *held-out* data, and a comparator (threshold at ∞) to prove the reject rule earns its cost. |
+| Acceptance ball sized by the class's farthest member | **Honest, and known to be the wrong estimator long-term** | Its cost is measured in the code's own comment (naming fell from 48 % to 19 % as a synthetic class grew from 8 to 30 examples at 2·5 scaled spreads of separation, while a ball at the class's own 90th percentile held 50 % at both sizes) and the better rule is named in the same comment (a quantile with a margin against the second-nearest name). Two further properties must be reported with it. The radius is `max(SCALED_RADIUS_FLOOR, farthest)` with the floor at 1·0 robust-scaled spreads, so a class whose reviewed examples all lie within one spread is given a ball **wider than its own data** — the floor loosens the reject rule precisely where the class is best known. And the model card publishes `scaled_radius_calibrated: false`, which is the honest half: the defect to state is that this is *not a calibrated reject rule*, since a threshold set by the farthest training point does not converge as the class grows, whereas a conformal or risk-target threshold does (Geifman & El-Yaniv 2017). |
+| Reporting abstention as coverage rather than as error | **Sound, and better than most published AD work** | A refusal and a wrong name are different failures; the scores travel with coverage. This is the vocabulary of selective classification — the trade of coverage for accuracy is its defining quantity (El-Yaniv & Wiener 2010; a survey of the field with its metric variants is Hendrickx et al. 2021). What must be added is the curve itself: risk *at* coverage on held-out examples, an interval on it, the area under it as one summary (Zhou et al. 2024), and a comparator (the constant answer, and the same mapper with the ball removed) to prove the reject rule earns its cost. Publishing coverage 0·167 without a risk at that coverage reports the axis and not the result. The raw material for the risk exists — every answer and its later confirmation is in `review_log` — but no aggregate risk, no interval and no comparator is computed anywhere, so §9.2 has to read the table out by hand. |
 | Two separate mappers | **Sound** | Correct label hygiene: a false alarm is an answer to the first question and not a class of the second, which is why the relevance mapper is scored over `review_log` and the fault mapper over the incident hold-out. |
 | Refitting on every operator answer, scoring by leave-one-out | **Questionable as currently reported** | The decision rule is online and incremental, so the honest performance figure is the logged sequence of predictions made before each answer, stratified by model version. Leave-one-out on a refitted mapper must be labelled an upper bound, not expected online accuracy. |
 | No class-imbalance handling in the fault mapper | **Missing, and it will bite first** | One class holds almost every example; macro-F1 across one class is that class's own F1, and abstention dominates elsewhere. Report per class with support counts. |
@@ -525,6 +594,15 @@ measure not induce over-reliance on the output. No usability study, workload mea
 complacency probe exists, and a small pilot (dual annotation, time-to-answer, disagreement
 rate between two reviewers) is what a tribunal would consider evidence.
 
+Two concrete artefacts would close most of the above at almost no cost, and both are named in the
+literature rather than invented here. For the single-reviewer problem, the missing quantity is an
+*estimate of label error*, not a second opinion: confident learning uses the model's own
+class probabilities against the labels to produce a per-class count of likely-mislabelled examples
+and a clean subset to train on (Northcutt, Jiang & Chuang 2021) — which this platform can compute
+today from `review_log`, and which is the honest answer to "how good is your ground truth". For the
+queue, the missing artefact is the alarm-philosophy-plus-metrics package described in §9.2, whose
+cheapest part is a timestamp: when a card entered the queue and when it left it.
+
 ### 13.6 Scope against the condition-monitoring standards
 
 Using the vocabulary of the condition-monitoring standards (ISO 17359 general guidelines,
@@ -535,7 +613,34 @@ an explicit refusal, with attribution), and **no prognostics**: there is no rema
 estimate and no failure-time prediction anywhere. That is a scope decision and should be
 stated as one, in those words, rather than left for the reader to discover. The ISO 20816-style
 zone boundaries (A/B/C/D) are not used and cannot be, because the platform has no
-high-frequency vibration channel to evaluate them on.
+high-frequency vibration channel to evaluate them on: what it has is `vibration_rms`, one
+broadband RMS figure reported at 1 Hz, and the zones are defined on a severity quantity measured
+in a specified frequency band, which a single broadband value at that rate cannot supply.
+
+**One shall-clause that does apply, and is not met.** ISO 13374-2:2007 §4.2 states, of the Data
+Acquisition blocks of an open condition-monitoring architecture, that the output *shall* contain
+the digitized data, the time-referenced data normally given in UTC, and a **data quality indicator
+("bad", "good", "unknown", "under review")**, and §4.1 makes the acquisition, manipulation and
+state-detection blocks responsible for assessing data quality, their output to be identified good,
+bad or undetermined. The platform carries the first two requirements exactly — every record is
+UTC-stamped and flows through one contract — and does not carry the third anywhere: no column of
+`fleet_features`, no field of the scored window and no vector records whether its inputs were
+trustworthy at the moment they were read. The pieces of the idea exist in scattered form —
+`ANALYSIS_MIN_SAMPLES = 15` refuses a window too thin to have percentiles, `data_freshness_seconds`
+measures staleness, and the review path refuses rather than imputes — but a refusal that happens in
+one consumer is not the indicator the producer was required to publish, and a downstream reader
+cannot tell "the machine was healthy" from "the reading was bad and someone filtered it". Adding
+one enumerated column at the point of ingestion is a day's work and closes the only
+requirements-level gap in the pipeline that is not a scope decision.
+
+**Cite the current editions.** The prognosis standard this file's scope argument rests on was
+revised while the prototype was being built: ISO 13381-1:2015 was withdrawn on 2025-09-02 and
+replaced by **ISO 13381-1:2025**, third edition, 23 pages, retitled *Condition monitoring and
+diagnostics of machine systems — Prognostics — Part 1: General guidelines **and requirements***,
+with revised data requirements and modelling types. The scope statement in §13.6 is unchanged by
+this — the platform implements no prognostics either way — but a bibliography that cites the 2015
+edition is citing a withdrawn document, and the added word "requirements" strengthens rather than
+weakens the argument that prognosis is a defined deliverable the prototype does not attempt.
 
 Two standards are worth citing for what the platform already does well, because a thesis
 tends to under-claim it: the schema-as-code contract with a parity check, the frozen scaler
@@ -633,21 +738,33 @@ Ordered by what they would change.
 1. **P0 — evaluate stage 1 properly** (baseline + episode-level metric + alarm-rate-versus-latency
    curve). Until it exists, the detector chapter may describe the mechanism but cannot claim
    performance.
-2. **P0 — put the constant baseline beside every stage-2 number, with intervals.** 0.789 is the
+2. **P0 — check the operating point of the two lines against labels before the campaign starts.**
+   §9.2 has the reason: zero `ANOMALY` classifications in 157,283 windows, three named faults all
+   peaking below the anomaly line, and the line's only two exceedances belonging to a reviewed
+   false alarm. Re-deriving both lines as tail quantiles with a stated target false-alarm rate, and
+   reporting the score distributions of normals and named faults together, is cheaper now than
+   after a campaign has been collected against lines nobody calibrated.
+3. **P0 — put the constant baseline beside every stage-2 number, with intervals.** 0.789 is the
    floor of the current corpus and 0.920 of 25 examples is one example of evidence.
-3. **P1 — run the screening suite and the two comparators as a script** and archive the output as
+4. **P1 — run the screening suite and the two comparators as a script** and archive the output as
    a generated appendix; the contract signature makes any resulting column removal cheap while the
    campaign has not started.
-4. **P1 — state the detectability boundary** for vibration, and the scope statement for
-   prognostics, in the vocabulary of the condition-monitoring standards.
-5. **P1 — add the drift monitor** and the four KPIs; both are small, both are what makes the
-   frozen thresholds and the human loop defensible claims rather than design opinions.
-6. **P2 — commanded-velocity residuals and route context** as channels, and a
-   quantile-sized acceptance ball with a second-nearest margin, evaluated by the change in the
-   coverage-risk curve on stored examples.
-7. **P2 — a small human-factors pilot**: two reviewers over one campaign week, measuring
-   disagreement and time-to-answer. It is the only evidence available for the human-oversight
-   chapter.
+5. **P1 — state the detectability boundary** for vibration, and the scope statement for
+   prognostics, in the vocabulary of the condition-monitoring standards, citing ISO 13381-1:2025
+   rather than the withdrawn 2015 edition, and carry the one unmet requirement-level gap (§13.6:
+   no published data-quality indicator).
+6. **P1 — add the drift monitor** and the four KPIs; both are small, both are what makes the
+   frozen thresholds and the human loop defensible claims rather than design opinions. To the four
+   KPIs add the queue's own two — time a card spends in the queue, and the share of confirmations
+   that agreed with the suggestion — plus the alarm-philosophy sentences §9.2 names, which are the
+   structure IEC 62682 requires and none of which costs more than a paragraph and a timestamp.
+7. **P2 — commanded-velocity residuals and route context** as channels, and a quantile-sized
+   acceptance ball with a second-nearest margin — the floor of 1·0 spreads removed — evaluated by
+   the change in the coverage-risk curve on stored examples, reported as an area against the
+   constant-answer comparator so the reject rule has a number beside it.
+8. **P2 — a small human-factors pilot**: two reviewers over one campaign week, measuring
+   disagreement and time-to-answer, with a confident-learning label-error count computed from the
+   answers as they accumulate. It is the only evidence available for the human-oversight chapter.
 
 ## 18. Citation ledger
 
@@ -703,6 +820,29 @@ input gave a different author list, the corrected one is printed.
   for machinery fault diagnosis*. Neurocomputing. doi:10.1016/j.neucom.2020.04.045.
 - Saxena, A., Celaya, J., Saha, B., Saha, S., Goebel, K. (2010). *Metrics for Offline Evaluation of
   Prognostic Performance*. IJPHM 1(1). doi:10.36001/ijphm.2010.v1i1.1336.
+- Siffer, A., Fouque, P.-A., Termier, A., Largouet, C. (2017). *Anomaly Detection in Streams with
+  Extreme Value Theory*. KDD 2017. doi:10.1145/3097983.3098144. The basis of the threshold verdict
+  in §13.2: a tail is estimated and the line is set from a target false-alarm rate.
+- Davis, N., Raina, G., Jagannathan, K. (2019). *LSTM-Based Anomaly Detection: Detection Rules from
+  Extreme Value Theory*. EPIA 2019, LNCS. doi:10.1007/978-3-030-30241-2_48. The closest published
+  counterpart to this platform's scoring rule, and the source of the objection to assuming a
+  Gaussian reconstruction-score tail.
+- Vignotto, E., Engelke, S. (2020). *Extreme value theory for anomaly detection — the GPD
+  classifier*. Extremes. doi:10.1007/s10687-020-00393-0.
+- El-Yaniv, R., Wiener, Y. (2010). *On the Foundations of Noise-free Selective Classification*.
+  JMLR 11(53):1605–1641. The defining statement of the risk-coverage trade the mappers sit inside.
+- Geifman, Y., El-Yaniv, R. (2017). *Selective Classification for Deep Neural Networks*. NeurIPS
+  2017. arXiv:1705.08500.
+- Hendrickx, K., Perini, L., Van der Plas, D., Meert, W. et al. (2021). *Machine Learning with a
+  Reject Option: A survey*. arXiv:2107.11277.
+- Zhou, H., Van Landeghem, J., Popordanoska, T., Blaschko, M. B. (2024). *A Novel Characterization
+  of the Population Area Under the Risk Coverage Curve (AURC) and Rates of Finite Sample
+  Estimators*. arXiv:2410.15361. The one-number summary recommended for a reject-option mapper.
+- Northcutt, C. G., Jiang, L., Chuang, I. S. (2021). *Confident Learning: Estimating Uncertainty in
+  Dataset Labels*. JAIR 70:1373–1411. doi:10.1613/jair.1.12125.
+- Plank, B. (2022). *The "Problem" of Human Label Variation: On Ground Truth in Data, Modeling and
+  Evaluation*. EMNLP 2022:10671–10682. doi:10.18653/v1/2022.emnlp-main.731. The argument that a
+  single annotator's answer is not a neutral ground truth, which §13.5 applies to this queue.
 - ISO/IEC 25010:2023, *Systems and software Quality Requirements and Evaluation (SQuaRE) — Product
   quality model* (nine characteristics). iso.org/standard/78176.html.
 - ISO/IEC 5259-4:2024, *Artificial intelligence — Data quality for analytics and machine learning
@@ -713,6 +853,48 @@ input gave a different author list, the corrected one is printed.
   machines — General guidelines*; ISO 13372 *… — Vocabulary*; ISO 13373 *… — Vibration condition
   monitoring*; ISO 13374-1 *… — Data acquisition, state monitoring …*; ISO 20816-1 *Mechanical
   vibration — Evaluation of machine vibration by measurements on non-rotating parts*.
+- ISO 13374-2:2007, *Condition monitoring and diagnostics of machines — Data processing,
+  communication and presentation — Part 2: Data processing* (corrected version 2008-01; confirmed
+  current at the 2021 review, still under periodic review). **Text read from the published preview,
+  not paraphrased**: §4.1 "The DA, DM and SD blocks are responsible for assessing data quality.
+  Output should be identified as good, bad or undetermined"; §4.2, Figure 3, "The output of all DA
+  blocks shall contain the following: digitized data; time-order/time-reference data, normally
+  referenced with UTC and local time zone; data quality indicator (e.g. 'bad', 'good', 'unknown',
+  'under review', etc.)". This is the shall-clause quoted in §13.6.
+- ISO 13381-1:2025, *Condition monitoring and diagnostics of machine systems — Prognostics — Part 1:
+  General guidelines and requirements*, 3rd edition, September 2025, 23 pp; cancels and replaces
+  ISO 13381-1:2015, withdrawn 2025-09-02 (main changes recorded in the foreword: updated
+  definitions, revised data requirements, revised modelling types, revised failure-modelling
+  techniques). Verified on the ISO catalogue record and the published preview.
+- IEC 62682:2022, *Management of alarm systems for the process industries*, edition 2.0,
+  December 2022 (IEC/TC 65/SC 65A). Clause structure and the metric list verified from the
+  published preview: cl. 16.2 requires that the alarm system be monitored and its performance
+  assessed against the targets in the alarm philosophy; cl. 16.3.2–16.3.10 name the metrics —
+  average and peak alarm rate per operator console, floods, frequently occurring alarms, chattering
+  and fleeting alarms, stale alarms, annunciated and rationalised priority distribution,
+  unauthorised suppression — and the summary table gives the targets quoted in §9.2 (about six per
+  console-hour very likely acceptable, about twelve the maximum manageable, at least 30 days of data
+  to compute them). The transfer to an AGV review queue is by analogy and §9.2 says so.
+
+**Claims from review inputs that this repository's own code refutes** — neither is a citation, both
+are the kind of sentence that reaches a draft and survives there:
+
+- *"The 5/3 streak constants have no run-length or false-alarm analysis behind them."* They do:
+  `scoring/anomaly_detection.py` records the measurement on the 1,02 M-window baseline (every
+  false-positive episode on a regime transition, half at most two windows, 90 % at most seven,
+  injected faults elevated for their whole duration). See §13.2.
+- *"`area_over_warning_log` sits in the relevance vector."* It is one of the six envelope columns,
+  and the envelope is measured over an episode's whole interval and therefore belongs to the
+  **incident** vector; the relevance vector is measured over one fixed 60-second window and cannot
+  contain a duration at all. The legitimate version of the objection is narrower but sharper than
+  the one received: *all six* envelope columns are parameterised by the detector's warning line —
+  the minutes are minutes with an elevated window, the area is line-minutes above the warning line,
+  the rise and fall are measured between crossings of it, and both score ratios take their
+  denominators from the median of the elevated scores. A change to the warning line therefore
+  redefines the entire block, and `METRICS.md` measures that one of the six (`area_over_warning_log`)
+  carries its whole gain: 22 of 25 without the envelope, 23 of 25 with it, back to 22 with that one
+  column removed. That is the same coupling §13.2 objects to, and one more reason the line needs a
+  published rate rather than a maximum.
 
 **Not safe to cite as received** (searched arXiv, Crossref and the web; not found, or found under
 different authorship — this is the list to strike from any draft)
@@ -730,6 +912,29 @@ different authorship — this is the list to strike from any draft)
   ergonomics standard: the substance is right, but quote the sentence from the official text
   before it enters the manuscript. One review input also gave ISO/TR 15066 as 2025; the correct
   edition is 2024.
+
+- "El-Yaniv & Wiener (2010), arXiv:1005.3570". The identifier is not that paper: arXiv:1005.3570 is
+  an astronomy paper on Saturn's stratosphere. Cite the JMLR record given above, and note the page
+  range is 1605–**1641**, not 1605–1631 as one input had it.
+- "Einbinder-Keidar & Feder (2023), *Active Learning Meets Validation Sets with Noisy Labels*,
+  doi:10.36227/jami.24567.20283" and "Kescrig, Bonet et al., *Noise-aware human-in-the-loop …*".
+  Neither resolves at Crossref under that DOI or that title, and neither is needed: the point they
+  were cited for — that acquisition and validation must both account for label noise, and that a
+  single reviewer cannot authenticate its own labels — is carried by Plank (2022) and Northcutt et
+  al. (2021) above.
+- The backdooring-evaluation paper by Gu, Liu, Dolan-Gavitt & Garg as "IEEE S&P 2019". The venue does
+  not exist on the record: the published version is *BadNets: Evaluating Backdooring Attacks on Deep
+  Neural Networks*, IEEE Access 7:47230–47244 (2019), doi:10.1109/access.2019.2909068, and the
+  arXiv preprint (1708.06733) carries no venue in its own metadata. Cite the venue that exists. The
+  same trap applies to the concept-drift review of Lu, Liu, Dong, Gu, Gama & Zhang, which is IEEE
+  TKDE 2018 (doi:10.1109/TKDE.2018.2876857, *Learning under Concept Drift: A Review*), not a 2010
+  paper — the adjacent DOI 10.1109/TKDE.2010.19 is an inside front cover.
+- "ISO/IEC 25012 is withdrawn". It is not: the ISO catalogue shows ISO/IEC 25012:2008, *Software
+  engineering — SQuaRE — Data quality model*, as Published, last reviewed and **confirmed on
+  3 January 2025** (stage 90.93), 13 pages, defining fifteen data-quality characteristics under the
+  inherent and system-dependent points of view. If a data-quality model is wanted beside the
+  process framework of ISO/IEC 5259-4, this is a legitimate citation; if a *measurement* standard is
+  wanted, the series partner is ISO/IEC 25024:2015.
 
 **How to re-check any line above**: `curl -s https://api.crossref.org/works/<doi>` for a DOI,
 `https://arxiv.org/abs/<id>` for an arXiv number, and the ISO or IEC webstore page for a standard
@@ -756,4 +961,9 @@ always beside them, and an accuracy refused outright when every name has one exa
 is conservative in the ways the literature asks to be conservative and thin in two of the ways it
 asks to be evaluated: there is no simple baseline and no threshold-free metric behind the
 detector, and the classifier has not yet been shown to beat a constant answer on a corpus of
-twenty-eight answers, one named fault and a relevance coverage of 0.17.
+twenty-eight answers, one named fault and a relevance coverage of 0.17. Above all, the operating
+point has never been checked against a label: across 157,283 logged windows the upper line has
+never fired, every fault a human has named peaked below it, and the only two windows that passed it
+belonged to an episode that was then reviewed as noise — which is not proof that the line is wrong,
+and is exactly the reason to stop deriving it from a sample maximum and start reporting the
+false-alarm rate it stands for.
