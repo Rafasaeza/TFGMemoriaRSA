@@ -268,28 +268,28 @@ Three paths follow from that. On the live path the fleet schemas are adapted, it
     Name & Classify Anomaly \\
     Requirements & \texttt{FR-07} \\
     Actor & Operator \\
-    Description & Allow the operator to review detected anomalies, confirm or modify their classifications, and identify false positives. Two questions are answered here that the detector does not answer: whether the reading is a real fault, and which fault it is. The answer is what the two mappers learn from, through a human-in-the-loop approach; it does not retrain the detection model. \\
-    Trigger & The operator selects a detected anomaly for review. \\
+    Description & Allow the operator to review grouped anomaly episodes, decide whether each episode is a real fault or a false positive, assign a diagnostic label when applicable, and manage the resulting maintenance incident. This human-in-the-loop workflow trains two lightweight classification mappers (relevance and fault type) incrementally from confirmed decisions without retraining the unsupervised autoencoder detector. \\
+    Trigger & The operator opens the anomaly review view in the digital twin and selects a pending episode. \\
     Preconditions & \begin{ucnum}
-        \item An anomaly has been detected by UC-03: Detect Anomalies.
-        \item The anomaly is available for review in the system.
+        \item One or more elevated windows have been published by UC-03: Detect Anomalies.
+        \item The fault-review service has grouped consecutive elevated windows of the same vehicle into an episode.
     \end{ucnum} \\
     Main flow & \begin{ucnum}
-        \item The operator selects a detected anomaly.
-        \item The system displays the anomaly information and its current classification, if available.
-        \item The operator reviews the anomaly and its associated telemetry data.
-        \item The operator confirms the suggested classification or assigns a new label.
-        \item The system stores the operator's feedback.
-        \item The system refits the relevance and fault mappers on the examples it now holds. The detection model is not refitted.
+        \item The operator opens the pending review queue and selects an anomaly episode.
+        \item The system displays the episode summary (peak class, reconstruction score, duration, dominant per-channel residual shares, and physical channel readings) together with any suggestion proposed by the relevance and fault mappers.
+        \item The operator inspects the evidence and confirms that the episode is a real fault, either accepting the suggested fault name, selecting an existing fault name, or entering a new label.
+        \item The system stores the confirmation, extracts and freezes the episode's diagnostic feature vector from its local window log, and opens a new maintenance incident (or attaches the episode to an existing open incident on the same vehicle, if the operator chooses to).
+        \item The system incrementally refits the relevance and fault mappers using the updated set of confirmed examples for the active detector version and logs the fit in MLflow. The autoencoder detector itself is not modified.
     \end{ucnum} \\
     Alternative flows & \begin{ucalt}
-        \item[A1:] Unknown anomaly. The system displays the anomaly as unknown, and the operator assigns a new label.
-        \item[A2:] Incorrect classification. The operator rejects the suggested classification and assigns a different label.
-        \item[A3:] False positive. The operator identifies the detection as a false positive. The system records this feedback and refits the relevance mapper, which is the one that learns that a reading of this kind is not a fault.
-        \item[A4:] No trained classifier available. The system displays the anomaly as unknown, allowing the operator to provide the first labelled examples.
-        \item[A5:] No label assigned. The operator leaves the anomaly without providing feedback. No refit is initiated.
+        \item[A1:] \textit{False positive (false alarm).} The operator marks the episode as a false positive (individually or in bulk). The system stores the decision, does not open a maintenance incident, and refits only the relevance mapper so similar future readings are recognised as non-faults.
+        \item[A2:] \textit{Real fault with unknown root cause.} The operator confirms the episode as relevant but assigns \texttt{UNKNOWN\_FAULT}. The system opens or attaches an incident, adds a positive example to the relevance mapper, and records the vector as a veto example (rather than a named class) in the fault mapper.
+        \item[A3:] \textit{Mapper abstention or cold start.} No prior examples exist, or the episode falls outside every known class boundary (or overlaps multiple classes). The system displays the suggestion as unknown rather than guessing, allowing the operator to supply the diagnostic label.
+        \item[A4:] \textit{Early confirmation while episode is still open.} The operator submits a label before the episode has closed and before the post-peak half of the analysis window has been recorded. The system stores the label immediately and defers feature-vector extraction until the episode closes.
+        \item[A5:] \textit{No feedback or withdrawal.} The operator leaves the episode pending (no refit starts), or withdraws a previous confirmation not yet tied to an incident, returning the episode to pending and removing its training example.
+        \item[A6:] \textit{Episode already linked to an incident.} Direct episode re-confirmation is refused; any label correction or lifecycle transition (maintenance, verification, resolution, or reopening) is performed through the associated incident.
     \end{ucalt} \\
-    Postconditions & The operator's classification decision is stored. If a label has been confirmed or assigned, it becomes an example for the mapper of that question to learn from. \\
+    Postconditions & The operator's decision is persisted in SQLite. Confirmed real faults are tracked as maintenance incidents, and valid confirmed examples update the corresponding mappers in MLflow. \\
     Included use cases & None \\
     Dependencies & UC-03: Detect Anomalies. Classification starts only after an anomaly has been detected. \\
     Extended use cases & None \\
@@ -616,7 +616,7 @@ UC-02, UC-09, UC-10, UC-11, UC-03 and UC-05 are one live path. The fleet publish
 \subsection{Classify anomaly}
 \label{subsec:sd-classify}
 
-UC-04 starts once UC-03 has published an anomalous window to \texttt{fleet-anomalies}. The fault-review service consumes and buffers these windows locally, grouping consecutive elevated readings of the same vehicle into an episode without querying QuestDB. Through the digital twin interface, the operator inspects the episode readings and either marks the episode as a false positive or confirms a fault label. Upon confirmation, the service extracts the peak-centred analysis window, normalises its channel percentiles against the baseline reference artefact retrieved from MLflow for the active model version, persists the frozen feature vector, and refits both the relevance and fault mappers.
+UC-04 begins once UC-03 publishes elevated windows to \texttt{fleet-anomalies}. The fault-review service buffers every scored window locally in SQLite and folds consecutive elevated windows of the same vehicle into a single episode. Through the digital twin interface, the operator inspects the episode's residual shares, physical readings, and mapper suggestions, and then submits a decision: either marking a false positive or confirming a fault label (which also opens or attaches to a maintenance incident). Upon confirmation, the service extracts the peak-centred 60-second analysis window from its local log, normalises the physical channels against the vehicle's baseline reference artefact from MLflow, freezes the resulting feature vector, and incrementally refits the relevance and fault mappers. Direct confirmation is refused if the episode is already governed by an incident. Figure~\ref{fig:sd-classify} illustrates this collaboration.
 
 \begin{figure}[H]
   \centering
@@ -631,25 +631,25 @@ UC-04 starts once UC-03 has published an anomalous window to \texttt{fleet-anoma
       \umlactor[no ddots, x=18.4]{Operator}
       \umlobject[no ddots, x=23.0]{MLflow}
       \begin{umlcall}[op={\texttt{fleet-anomalies}}, type=asynchron]{Redpanda}{Review}\end{umlcall}
-      \begin{umlcall}[op={log window}, type=asynchron]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=19, op={\texttt{GET /api/episodes}}, type=synchron, return={episodes}]{Twin}{Review}\end{umlcall}
-      \begin{umlcall}[dt=5, op={show episode}, type=asynchron]{Twin}{Operator}\end{umlcall}
-      \begin{umlcall}[op={open readings}, type=asynchron]{Operator}{Twin}\end{umlcall}
-      \begin{umlcall}[dt=6, op={\texttt{GET /readings}}, type=synchron, return={percentiles}]{Twin}{Review}\end{umlcall}
-      \begin{umlcall}[dt=15, op={confirm label}, type=asynchron]{Operator}{Twin}\end{umlcall}
-      \begin{umlfragment}[type=alt, label={the answer}, inner xsep=14, inner ysep=6]
-        \begin{umlcall}[dt=8, op={\texttt{POST /confirm}}, type=synchron, return={label}]{Twin}{Review}\end{umlcall}
-        \begin{umlcall}[op={read window}, type=synchron, return={plant percentiles}]{Review}{Store}\end{umlcall}
-        \begin{umlcall}[dt=6, op={read normal\textunderscore reference}, type=synchron, return={centre, spread}]{Review}{MLflow}\end{umlcall}
-        \begin{umlcall}[op={freeze vector}, type=asynchron]{Review}{Store}\end{umlcall}
-        \begin{umlcall}[op={refit mappers}, type=asynchron]{Review}{MLflow}\end{umlcall}
-        \umlfpart[{the episode already belongs to an incident}]
-        \begin{umlcall}[dt=36, op={\texttt{POST /confirm}}, type=synchron, return={refused}]{Twin}{Review}\end{umlcall}
+      \begin{umlcall}[op={buffer window \& group episode}, type=asynchron]{Review}{Store}\end{umlcall}
+      \begin{umlcall}[dt=18, op={\texttt{GET /api/episodes}}, type=synchron, return={pending episodes}]{Twin}{Review}\end{umlcall}
+      \begin{umlcall}[dt=5, op={display episode \& suggestion}, type=asynchron]{Twin}{Operator}\end{umlcall}
+      \begin{umlcall}[op={inspect readings}, type=asynchron]{Operator}{Twin}\end{umlcall}
+      \begin{umlcall}[dt=6, op={\texttt{GET /readings}}, type=synchron, return={shares \& percentiles}]{Twin}{Review}\end{umlcall}
+      \begin{umlcall}[dt=14, op={submit decision}, type=asynchron]{Operator}{Twin}\end{umlcall}
+      \begin{umlfragment}[type=alt, label={operator decision}, inner xsep=14, inner ysep=6]
+        \begin{umlcall}[dt=8, op={\texttt{POST /confirm} (fault or false positive)}, type=synchron, return={saved}]{Twin}{Review}\end{umlcall}
+        \begin{umlcall}[op={read 60\,s analysis window}, type=synchron, return={window readings}]{Review}{Store}\end{umlcall}
+        \begin{umlcall}[dt=6, op={fetch \texttt{normal\_reference}}, type=synchron, return={per-vehicle centre, spread}]{Review}{MLflow}\end{umlcall}
+        \begin{umlcall}[op={freeze vector (\& open/link incident if relevant)}, type=asynchron]{Review}{Store}\end{umlcall}
+        \begin{umlcall}[op={refit \& log mappers}, type=asynchron]{Review}{MLflow}\end{umlcall}
+        \umlfpart[{episode already linked to an incident}]
+        \begin{umlcall}[dt=34, op={\texttt{POST /confirm}}, type=synchron, return={refused (manage via incident)}]{Twin}{Review}\end{umlcall}
       \end{umlfragment}
     \end{umlseqdiag}
   \end{tikzpicture}%
   }
-  \caption{Review of a detected anomaly.}
+  \caption{Sequence diagram of operator anomaly review and incremental mapper refitting (UC-04).}
   \label{fig:sd-classify}
 \end{figure}
 

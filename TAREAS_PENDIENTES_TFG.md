@@ -42,15 +42,10 @@ Este documento recoge las tareas aplazadas o que requieren revisión manual / co
 
 ## 4. Apéndices (`appendices/`)
 
-> Todos los apéndices (A, B, C y D) y sus archivos adjuntos se han dejado intactos para actualizarlos cuando el sistema y la evaluación sean definitivos:
-
-- [ ] **Apéndice A (`Installation Manual`):**
-  - Añadir `fault-review` a la lista de imágenes compiladas por `docker compose up -d --build`.
-  - Matizar el nombre de modelo registrado por defecto (`agv-gru-autoencoder`) y actualizar la etiqueta de captura de ejemplo (`factory-2026-12-11` o la nueva captura definitiva).
-  - Revisar `Table A.1` (`tab:service_ports`) para documentar el puerto `8080` de `platform-portal` (si sigue expuesto) y aclarar en la nota inferior el acceso interno de `fault-review` vía proxy de `digital-twin`.
-- [ ] **Apéndice B (`User Manual`):** Completar la redacción del manual de usuario.
-- [ ] **Apéndice C (`Training Run Record`):** Añadir `vibration_rms` a la lista de canales (actualmente solo lista 8) y actualizar los registros tras repetir la evaluación.
-- [ ] **Apéndice D (`Deployment Manifests and Simulator Specification`):**
-  - Sincronizar `appendices/compose/` con la configuración real: añadir `fault-review.yml`, incluirlo en `root.yml`, añadir `redpanda-net` a `digital-twin.yml`, añadir `iceberg-rest` y alias `production` en `spark.yml`, y actualizar `MLFLOW_REGISTERED_MODEL_NAME` en `ml-module.yml`.
-  - Revisar si las columnas `plant_*` en `appendices/schema/fleet_anomalies.sql` siguen vigentes o son un residuo anterior.
-  - Reformatear `D.5` (`complete_sensor_adaptation.md`) en LaTeX nativo tipografiado (con ecuaciones numeradas reales y sin el envoltorio conversacional de prompt `"You are an expert..."`).
+- [x] **Apéndice A (`Installation Manual`):** Actualizado en `325b7e1` (`fault-review`, contrato `.env.example`, captura `factory-2026-12-11` y `Table A.1` con puertos `8080` y `8091`).
+- [ ] **Apéndice B (`User Manual`):** Revisar si queda algún apartado o captura pendiente (ya incluye la nueva sección `B.4 Reviewing an anomaly` y `B.7 Promoting a model`).
+- [x] **Apéndice C (`Training Run Record`):** Actualizado en `325b7e1` con los 9 canales (incluido `vibration_rms`) y `preprocessor/normal_reference.json`. *(Volver a revisar solo si cambian claves al repetir Cap. 7).*
+- [x] **Apéndice D (`Fault Review Application`):** Añadido completo en `325b7e1` (`appendices/faultReview.tex`).
+- [ ] **Apéndice E (`Deployment Manifests and Simulator Specification`, antes D):**
+  - [x] Sincronizados los archivos en `appendices/compose/` (`fault-review.yml`, `root.yml`, `digital-twin.yml`, `spark.yml`, `ml-module.yml`, etc.), `telegraf.conf`, `fleet_features.sql`, `fleet_anomalies.sql` y `fleet_anomalies_message.json` (`325b7e1`).
+  - [ ] Valorar reformatear `E.5` (`complete_sensor_adaptation.md`) en LaTeX nativo tipografiado (con ecuaciones numeradas reales y sin el envoltorio de prompt `"You are an expert..."`).

@@ -611,221 +611,71 @@ To prevent isolated transient spikes from triggering spurious alerts, the live s
 
 \section{Fault Review and Classification}
 \label{sec:arch_fault_review}
-\textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:fault_review_implementation}.}
+\textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:fault_review_implementation}. Complete service inventory: Appendix~\ref{app:fault_review}.}
 
-A score on \texttt{fleet-anomalies} says that a window reconstructed poorly. It does not say whether the operator accepts that window as a fault, or what the fault should be called. Those two questions are answered after the detection, and they are answered by two mappers that are not the autoencoder. The relevance mapper learns whether a reviewed episode is a real problem or a false positive. The fault mapper learns the name of a fault, and only after the episode has been accepted as relevant. With no confirmed example, both mappers answer that the case is unknown. The same answer is given when a reading falls outside every example a mapper holds, since a name is proposed only inside the distance its own class defines. A reading declined is therefore not a reading named wrongly, and the service reports the share of readings it answered beside the scores earned on those, because the same precision means one thing at a share of 95 per cent and another at 5.
+An elevated reconstruction score on \texttt{fleet-anomalies} indicates that a vehicle's recent telemetry deviates from its learned normal behaviour. However, an unsupervised autoencoder cannot answer two operational questions that maintenance staff need to act: \emph{is this alert a real physical problem or a false alarm?}, and \emph{if it is a real fault, what caused it?}
 
-Fault review is the component that keeps that record. It consumes \texttt{fleet-anomalies}, opens an episode on the first suspicious or anomalous window of a vehicle, and closes the episode after a run of normal windows. The episodes are stored in SQLite. The digital twin is the page on which the operator confirms a label or marks a false positive. A confirmation is written back to fault review, and the two mappers are fitted again on the examples of the detector currently in use. The fit is recorded in the MLflow experiment \texttt{agv-fault-mapping}. The detector experiment is left unchanged, because a review does not retrain the autoencoder. If the operator leaves the episode without a label, the fit is not started. Figure~\ref{fig:fault-review-architecture} shows that path.
+\subsection{Two-Stage Separation: Detection versus Diagnosis}
+\label{subsec:arch_two_stage_separation}
+
+To answer those questions without corrupting the unsupervised baseline, the platform separates anomaly recognition into \textbf{two independent stages} backed by \textbf{three models that are never trained jointly}, as summarised in Table~\ref{tab:two_stage_recognition}.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Separation between Stage~1 (unsupervised detection) and Stage~2 (human-in-the-loop diagnosis).}
+\label{tab:two_stage_recognition}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l l l X@{}}
+\toprule
+\textbf{Stage} & \textbf{Question Answered} & \textbf{Model(s)} & \textbf{Evidence \& Update Mechanism} \\
+\midrule
+Stage~1: Detection & \textit{Is this window abnormal?} & Recurrent autoencoder (offline \texttt{ml-train}) & Reconstruction MSE against frozen validation thresholds; updated only by manual promotion in MLflow \\
+\addlinespace
+Stage~2: Diagnosis & \textit{Is it a real fault, and which one?} & \texttt{agv-relevance-mapper} and \texttt{agv-fault-mapper} & 43-feature diagnostic vector + confirmed operator decisions; refitted incrementally inside \texttt{fault-review} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Separating relevance from fault naming follows a straightforward decision-theory principle: a false alarm answers the first question (\emph{not a fault}) and is not a fault category of the second, so both mappers must be trained and scored independently. In particular, operator confirmations update only the two mappers in the MLflow experiment \texttt{agv-fault-mapping} and \textbf{never retrain the autoencoder detector}. Figure~\ref{fig:fault-review-architecture} shows how \texttt{fault-review} connects to Redpanda, SQLite, the digital twin, and MLflow.
 
 \begin{figure}[H]
   \centering
-  \resizebox{0.95\linewidth}{!}{%
+  \resizebox{0.92\linewidth}{!}{%
   \begin{tikzpicture}[font=\footnotesize]
     \umlbasiccomponent[x=0, y=0, name=tanom, width=11em]{fleet-anomalies}
     \umlbasiccomponent[x=5.6, y=0, name=review, width=11em]{Fault review}
     \umlbasiccomponent[x=11.4, y=0, name=sqlite, width=10em]{SQLite}
     \umlbasiccomponent[x=5.6, y=-3.2, name=twin, width=11em]{Digital twin}
     \umlbasiccomponent[x=0, y=-3.2, name=rel, width=12em]{Relevance mapper}
-    \umlbasiccomponent[x=11.4, y=-3.2, name=fault, width=11em]{Fault mapper}
+    \umlbasiccomponent[x=11.4, y=-3.2, name=fault, width=12em]{Fault mapper}
     \umlbasiccomponent[x=5.6, y=-6.4, name=mlflowmap, width=11em]{MLflow}
     \umldep[arg=windows]{tanom}{review}
-    \umldep[arg=episodes]{review}{sqlite}
-    \umldep[arg=review]{twin}{review}
-    \umldep[arg=fit]{review}{rel}
-    \umldep[arg=fit]{review}{fault}
-    \umldep[arg=run]{rel}{mlflowmap}
-    \umldep[arg=run]{fault}{mlflowmap}
+    \umldep[arg=episodes \& vectors]{review}{sqlite}
+    \umldep[arg=review \& decisions]{twin}{review}
+    \umldep[arg=refit]{review}{rel}
+    \umldep[arg=refit]{review}{fault}
+    \umldep[arg=log run]{rel}{mlflowmap}
+    \umldep[arg=log run]{fault}{mlflowmap}
   \end{tikzpicture}%
   }
-  \caption{UML component view of classification.}
+  \caption{UML component view of the fault-review and classification subsystem.}
   \label{fig:fault-review-architecture}
 \end{figure}
 
-Fault review keeps two kinds of persistent record in SQLite. Episode-level aggregates render the review cards and track the open episodes. A rolling local copy of every scored window consumed from \texttt{fleet-anomalies}, one row per vehicle and instant, holds that window's score, class, thresholds and per-channel error shares beside the median and tail percentiles of every plant channel. The second record exists for one reason: when an operator confirms an episode, the service has to be able to say which sixty seconds the label speaks of, and to measure them from what it already holds.
+\subsection{From Scored Windows to Episodes and Maintenance Incidents}
+\label{subsec:arch_episodes_incidents}
 
-Why the worst sixty seconds of an episode, rather than an average over the whole of it? Because an average over the episode measures how long the fault lasted as much as how sick the machine was. Figure~\ref{fig:window-reference} draws the arithmetic: one departure of one machine, once as an episode that held two hundred scored windows and once as an episode that held a thousand. A maximum taken over those rows is higher in the long one, because more rows are more draws and the luckiest of them is luckier, and a spread follows it. Nothing about the gearbox changed, yet the two examples would sit at two distances from one another, and it is distance the mappers compare. Fixing the window at sixty seconds fixes the number of rows every example is summarised from, so one fault answers with one vector whatever its episode lasted, and duration, which is not a property of a fault, stays out of the feature space.
+Asking an operator to label individual one-second windows would be unusable in a factory. Instead, \texttt{fault-review} introduces two distinct operational entities whose two-stage lifecycle is illustrated in Figure~\ref{fig:fault-review-lifecycle}:
 
-\begin{figure}[H]
-  \centering
-  \resizebox{0.86\linewidth}{!}{%
-  \begin{tikzpicture}[font=\small, >=Stealth, x=0.62cm, y=1.35cm]
-    \draw[->, draw=black!55] (0,0) -- (27.5,0);
-    \draw[->, draw=black!55] (0,0) -- (0,3.5);
-    \node[font=\scriptsize, text=black!65, anchor=north west, align=left] at (27.8,-0.1)
-      {scored windows the\\ episode happened to hold};
-    \node[font=\scriptsize, text=black!65, rotate=90, anchor=south west] at (-0.35,0.2)
-      {what the vector would carry about the fault};
-    \draw[very thick, red!70!black, smooth]
-      plot coordinates {(1.6,1.15)(3.5,1.75)(6,2.05)(9,2.3)(13,2.5)(18,2.62)(25,2.7)};
-    \node[font=\scriptsize, text=red!70!black, anchor=south west, align=left] at (12.4,2.78)
-      {a summary taken over the whole episode:\\ more rows, a higher maximum, a wider spread};
-    \draw[very thick, blue!70!black, smooth]
-      plot coordinates {(1.6,1.2)(3.5,1.24)(6,1.19)(9,1.23)(13,1.2)(18,1.22)(25,1.21)};
-    \node[font=\scriptsize, text=blue!60!black, anchor=north west, align=left] at (12.4,1.12)
-      {the same fault over the sixty seconds fixed on\\ its worst window: sixty rows, always};
-    \draw[<->, draw=black!60, thick] (21.5,1.22) -- (21.5,2.66);
-    \node[font=\scriptsize, text=black!70, anchor=west, align=left] at (21.9,1.9)
-      {one fault,\\ two readings};
-  \end{tikzpicture}%
-  }
-  \caption{One fault read two ways: the whole episode against one fixed window.}
-  \label{fig:window-reference}
-\end{figure}
-
-The window is fixed on the worst scored row of the episode, and not on its first row or on its middle, for a reason of the same kind. What the log holds are summaries, percentiles over the samples each window scored, and the percentiles of overlapping spans cannot be merged afterwards: the mean of two medians is not the median of the union. So one window is chosen, its own percentiles are used, and no request goes to QuestDB, which is what keeps a card that waited a week for its operator measurable after the time-series store dropped those rows. The two halves are kept equal on purpose. The half before the peak is the ramp into the departure, the half after is what the departure did to the plant, and the choice rests on the data alone, so two operators confirming one episode freeze the same numbers.
-
-Which window it is follows from how the log is written. The detector emits one scored window per sample, and a window summarises the samples that end at its own instant, so its centre sits half a window before its timestamp. The window the vector is named for is therefore the one whose centre falls nearest the peak, which is the window recorded thirty seconds after it and never the window that scored the peak: those sixty seconds lie wholly before that instant and hold none of the seconds that followed. A quarter of a window, fifteen seconds, is how far off a centre may be and still be called that window. Further off, the seconds it measured cover too few of the sixty for its numbers to stand for them, and the honest answer is that there is no measurement.
+\begin{itemize}
+    \item \textbf{Episode (detector-driven):} A contiguous stretch of elevated windows for one vehicle. The first \texttt{SUSPICIOUS} or \texttt{ANOMALY} window opens an episode, subsequent elevated windows extend it, and thirty consecutive \texttt{NORMAL} windows close it. Closed episodes remain pending in the operator's queue until reviewed; unreviewed episodes never expire and are never silently treated as false alarms.
+    \item \textbf{Maintenance Incident (operator-driven):} A physical problem on a vehicle that requires attention. Only an episode confirmed as \emph{relevant} can open an incident or be attached to an existing open incident on the same vehicle (association is always an explicit operator choice, never automatic). An incident tracks maintenance through \texttt{OPEN}, \texttt{UNDER\_MAINTENANCE}, \texttt{RESOLUTION\_PENDING}, and \texttt{RESOLVED}, and may move to \texttt{REOPENED} if the fault returns after repair. Episodes marked as false alarms never open an incident.
+\end{itemize}
 
 \begin{figure}[H]
   \centering
-  \resizebox{0.98\linewidth}{!}{%
-  \begin{tikzpicture}[
-    font=\small, x=0.085cm, y=1.15cm,
-    bar/.style={draw=#1, fill=#1!12, rounded corners=2pt, line width=0.7pt},
-    ctr/.style={draw=#1, fill=#1, diamond, inner sep=1.6pt},
-    off/.style={<->, draw=#1, thick},
-    lbl/.style={font=\footnotesize, inner sep=2pt},
-    wname/.style={font=\scriptsize\bfseries, anchor=east, inner sep=2pt,
-                  text width=2.9cm, align=right},
-    verdict/.style={font=\scriptsize\bfseries, anchor=west, inner sep=2pt},
-  ]
-    \fill[gray!10] (-15,0.95) rectangle (15,-5.35);
-    \draw[gray!55, dashed] (-15,0.95) -- (-15,-5.35);
-    \draw[gray!55, dashed] (15,0.95) -- (15,-5.35);
-    \node[lbl, anchor=south, text=black!65] at (0,1.44)
-      {a centre may sit at most $15$\,s from the peak: a quarter of the window};
-    \node[diamond, draw=black!70, fill=black!70, inner sep=1.4pt] at (-12,1.05) {};
-    \node[lbl, anchor=east, text=black!70] at (-15,1.05)
-      {centre of the sixty seconds that window summarised};
-    \draw[line width=1.1pt] (0,-5.35) -- (0,1.04);
-    \node[lbl, anchor=south, font=\small\bfseries] at (0,1.06) {peak};
-
-    \node[wname] at (-63,-0.2) {what the vector is named for};
-    \filldraw[bar=blue!70!black] (-30,0) rectangle (30,-0.42);
-    \node[lbl, text=blue!60!black, anchor=west] at (32,-0.21)
-      {thirty seconds either side of the peak};
-
-    \node[wname] at (-63,-1.2) {the window that scored the peak};
-    \filldraw[bar=red!70!black] (-60,-1) rectangle (0,-1.42);
-    \node[ctr=red!70!black] at (-30,-1.21) {};
-    \draw[off=red!70!black] (-30,-1.72) -- (0,-1.72);
-    \node[lbl, text=red!70!black, anchor=north] at (-15,-1.75) {centre $30$\,s off};
-    \node[verdict, text=red!70!black] at (2,-1.21) {refused: $30$ of the $60$\,s};
-
-    \node[wname] at (-63,-2.2) {recorded at peak $+15$\,s};
-    \filldraw[bar=green!45!black] (-45,-2) rectangle (15,-2.42);
-    \node[ctr=green!45!black] at (-15,-2.21) {};
-    \node[verdict, text=green!40!black] at (17,-2.21) {widest offset still allowed};
-
-    \node[wname] at (-63,-3.2) {recorded at peak $+30$\,s};
-    \filldraw[bar=blue!70!black, line width=1.2pt] (-30,-3) rectangle (30,-3.42);
-    \node[ctr=blue!70!black] at (0,-3.21) {};
-    \node[verdict, text=blue!65!black] at (32,-3.21) {the one that is measured};
-
-    \node[wname] at (-63,-4.2) {recorded at peak $+45$\,s};
-    \filldraw[bar=green!45!black] (-15,-4) rectangle (45,-4.42);
-    \node[ctr=green!45!black] at (15,-4.21) {};
-    \node[verdict, text=green!40!black] at (47,-4.21) {widest offset still allowed};
-
-    \node[wname] at (-63,-5.2) {recorded at peak $+60$\,s};
-    \filldraw[bar=red!70!black] (0,-5) rectangle (60,-5.42);
-    \node[ctr=red!70!black] at (30,-5.21) {};
-    \draw[off=red!70!black] (0,-5.72) -- (30,-5.72);
-    \node[lbl, text=red!70!black, anchor=south] at (15,-5.70) {centre $30$\,s off};
-    \node[verdict, text=red!70!black] at (62,-5.21) {refused: $30$ of the $60$\,s};
-
-    \draw[-{Stealth[length=2.6mm]}, draw=black!60] (-68,-5.95) -- (78,-5.95);
-    \foreach \t in {-60,-45,-30,-15,0,15,30,45,60} {
-      \draw[draw=black!60] (\t,-6.05) -- (\t,-5.85);
-      \node[lbl, anchor=north, text=black!70] at (\t,-6.08)
-        {\ifnum\t=0 peak\else\ifnum\t<0\the\numexpr\t\relax\else $+\t$\fi\fi};}
-    \node[lbl, anchor=north west, text=black!70] at (80,-6.05) {seconds};
-  \end{tikzpicture}%
-  }
-  \caption{Sixty seconds fixed on the worst window, and the recorded windows it refuses.}
-  \label{fig:window-selection}
-\end{figure}
-
-The tolerance is not there for a healthy log. One row per vehicle and second puts a centre within half a second of the peak almost always. It is there for the gaps, and Figure~\ref{fig:window-cases} shows the three outcomes a confirmation can meet. A log in one piece measures. An episode answered while it is still open has nothing to measure yet, because the thirty seconds after the peak have not happened, so the answer is kept, the example waits without a vector beside it, and the measurement is taken when the episode closes and the peak of the whole episode is read again. A log that lost those seconds measures nothing at all: the vector is refused whole and its provenance reads \texttt{unavailable}. A window never lends its percentiles to the seconds beside it, and a vector is never rebuilt from a store that expires.
-
-\newcommand{\combrow}[3]{%
-  \pgfmathtruncatemacro{\n}{(#3-(#2))/1.05}%
-  \foreach \k in {0,...,\n} {%
-    \pgfmathsetmacro{\xx}{#2+\k*1.05}%
-    \node[diamond, inner sep=0.7pt, draw=black!55, fill=black!30] at (\xx,#1) {};}%
-}
-\newcommand{\bandrow}[1]{%
-  \fill[gray!10] (-15,#1-0.46) rectangle (15,#1+0.46);
-  \draw[gray!55, dashed] (-15,#1-0.46) -- (-15,#1+0.46);
-  \draw[gray!55, dashed] (15,#1-0.46) -- (15,#1+0.46);}
-\newcommand{\timetick}[2]{%
-  \draw[-{Stealth[length=2.2mm]}, draw=black!55] (#1,#2) -- (52,#2);
-  \foreach \t in {-30,-15,0,15,30,45} {
-    \draw[draw=black!55] (\t,#2-0.13) -- (\t,#2+0.13);
-    \node[font=\scriptsize, anchor=north, text=black!65] at (\t,#2-0.15)
-      {\ifnum\t=0 peak\else\ifnum\t<0\the\numexpr\t\relax\else $+\t$\fi\fi};}}
-\newcommand{\peakline}[1]{\draw[line width=1pt] (0,#1-0.5) -- (0,#1+0.72);}
-\begin{figure}[H]
-  \centering
-  \resizebox{0.98\linewidth}{!}{%
-  \begin{tikzpicture}[font=\small, x=0.13cm, y=0.95cm]
-    \begin{scope}[shift={(0,0)}]
-      \bandrow{0}\timetick{-56}{0}\peakline{0}
-      \combrow{0}{-52}{46}
-      \node[diamond, inner sep=2pt, draw=blue!70!black, fill=blue!70!black] at (0.35,0) {};
-      \filldraw[draw=blue!70!black, fill=blue!70!black!12, rounded corners=2pt]
-        (-30,0.66) rectangle (30,1.12);
-      \node[font=\scriptsize, text=blue!60!black, anchor=south] at (0,1.16)
-        {the window that is measured: these sixty seconds};
-      \node[font=\small\bfseries, anchor=south west] at (-56,1.62)
-        {(a) a healthy log: one scored window per second};
-      \node[font=\scriptsize, text=black!80, anchor=north west, text width=15.2cm, align=left]
-        at (-56,-0.95)
-        {Centres follow one another every $1.05$\,s, so one always falls within half a second of the
-         peak. A log in one piece never needs the fifteen-second band; the gaps do.};
-    \end{scope}
-
-    \begin{scope}[shift={(0,-4.3)}]
-      \bandrow{0}\timetick{-56}{0}\peakline{0}
-      \combrow{0}{-52}{-30}
-      \draw[draw=red!70!black, line width=0.9pt] (-30,-0.52) -- (-30,0.95);
-      \node[font=\scriptsize, text=red!70!black, anchor=south] at (-30,0.98)
-        {last recorded window};
-      \node[font=\small\bfseries, anchor=south west] at (-56,1.62)
-        {(b) confirmed on the peak: nothing to measure yet};
-      \node[font=\scriptsize, text=black!80, anchor=north west, text width=15.2cm, align=left]
-        at (-56,-0.95)
-        {The newest centre sits at $-30$\,s, because the thirty seconds after the peak have not been
-         recorded, and the band is empty. The answer is kept and the measurement waits for the close.};
-    \end{scope}
-
-    \begin{scope}[shift={(0,-8.4)}]
-      \bandrow{0}\timetick{-56}{0}\peakline{0}
-      \combrow{0}{-52}{-31}
-      \combrow{0}{31}{46}
-      \draw[draw=red!70!black, densely dotted, line width=0.9pt] (-26,0) -- (28,0);
-      \node[font=\scriptsize, text=red!70!black, anchor=south east] at (-2,0.18) {gap in the log};
-      \node[font=\small\bfseries, anchor=south west] at (-56,1.62)
-        {(c) a gap in the log: the vector is refused};
-      \node[font=\scriptsize, text=black!80, anchor=north west, text width=15.2cm, align=left]
-        at (-56,-0.95)
-        {The service was down over those seconds, or the log pruned them
-         (\texttt{FAULT\_REVIEW\_WINDOW\_LOG\_DAYS}). With no centre in the band there is no
-         measurement to take and none is invented.};
-    \end{scope}
-  \end{tikzpicture}%
-  }
-  \caption{The three outcomes of reading the analysis window from the local log.}
-  \label{fig:window-cases}
-\end{figure}
-
-Each buffered window already holds the median and tail percentiles of every plant channel together with the reconstruction score, class, thresholds, and nine per-channel error shares. Channel percentiles are expressed as deviations from the vehicle-specific normal reference artefact published alongside the active model's scaler in MLflow, removing static vehicle offsets and episode-length bias without querying QuestDB. What was measured is frozen once, at the moment it is measured, and it keeps the window it came from beside it.
-
-The operator workflow forms a two-stage state machine, illustrated in Figure~\ref{fig:fault-review-lifecycle}. In the first stage, an episode opens upon the first elevated window for a vehicle, accumulates aggregates while open, and closes after a consecutive run of normal windows; closed episodes remain pending until reviewed, as unreviewed episodes are never expired or assumed to be false alarms. Confirming an episode freezes its feature vector and updates the corresponding mapper. If an operator submits a label while an episode is still open—before the post-peak half of the analysis window has been recorded—the confirmation is stored immediately, while vector extraction is deferred until the episode closes. Confirmations may also be withdrawn, returning the episode to the pending list and removing its training example. In the second stage, only episodes confirmed as relevant open a maintenance incident, which progresses through \texttt{OPEN}, \texttt{UNDER\_MAINTENANCE}, \texttt{RESOLUTION\_PENDING}, and \texttt{RESOLVED} (with a \texttt{REOPENED} transition if the fault recurs).
-
-\begin{figure}[H]
-  \centering
-  \resizebox{0.99\linewidth}{!}{%
+  \resizebox{0.96\linewidth}{!}{%
   \begin{tikzpicture}[
     font=\small,
     arr/.style={-{Stealth[length=2.6mm]}, draw=black!60, thick},
@@ -833,170 +683,208 @@ The operator workflow forms a two-stage state machine, illustrated in Figure~\re
     adv/.style={-{Stealth[length=2.6mm]}, draw=blue!60!black, thick},
     lab/.style={font=\scriptsize, inner sep=1pt, text=black!75},
     band/.style={draw=#1, rounded corners=3pt, line width=0.9pt},
-    btitle/.style={font=\large\bfseries, anchor=north east, inner sep=2pt,
+    btitle/.style={font=\normalsize\bfseries, anchor=north east, inner sep=3pt,
                    fill=white, rounded corners=1.5pt},
     init/.style={circle, draw=black!60, fill=black!60, inner sep=1.3pt},
     st/.style={draw=black!45, fill=white, rounded corners=2pt, align=center,
                inner sep=4pt, text width=#1},
     st/.default=5.4cm,
   ]
-    % the two bands: one reading and its answer, then the fault it opens
+    % Two stages: episode review, then maintenance incident
     \draw[band=green!50!black, fill=green!4]  (0,0)     rectangle (15.4,-6.1);
-    \draw[band=orange!70!black, fill=orange!5] (0,-6.7) rectangle (15.4,-16.1);
-    \node[btitle] at (15.4,0)    {the episode: one reading, one answer};
-    \node[btitle] at (15.4,-6.7) {the incident: one fault, one decision};
+    \draw[band=orange!70!black, fill=orange!5] (0,-6.7) rectangle (15.4,-15.8);
+    \node[btitle] at (15.2,-0.15) {Stage A: Episode review (one grouped alert)};
+    \node[btitle] at (15.2,-6.85) {Stage B: Maintenance incident (one physical fault)};
 
-    % the episode: three states, because its end and its review are one state
+    % Episode states
     \node[init] (start) at (4.6,-0.62) {};
     \node[st] (open)    at (4.6,-1.5) {\textbf{Episode open}\\
-      \textit{the aggregates accumulate}};
-    \node[st] (closed)  at (4.6,-3.3) {\textbf{Episode closed}\\
-      \textit{pending review: the card the operator sees}};
+      \textit{accumulating elevated windows}};
+    \node[st] (closed)  at (4.6,-3.3) {\textbf{Episode closed (pending review)}\\
+      \textit{shown as a review card in the twin}};
     \node[st=5.4cm, draw=green!50!black, fill=green!10] (rel) at (4.6,-5.2)
-      {\textbf{Confirmed relevant}\\ \textit{the vector is frozen here}};
-    \node[st=5.4cm, draw=red!60!black, fill=red!8] (fa) at (11.0,-4.6)
-      {\textbf{False positive}\\ \textit{the relevance mapper learns it}};
+      {\textbf{Confirmed relevant}\\ \textit{feature vector frozen; trains mappers}};
+    \node[st=5.4cm, draw=red!60!black, fill=red!8] (fa) at (11.2,-4.6)
+      {\textbf{False positive}\\ \textit{trains relevance mapper only}};
 
     \draw[arr] (start) -- (open.north);
     \node[lab, anchor=west] at (4.85,-0.85) {first elevated window};
     \draw[arr] (open) -- (closed);
-    \node[lab, anchor=west] at (4.85,-2.45) {a run of normal windows};
+    \node[lab, anchor=west] at (4.85,-2.45) {30 consecutive normal windows};
     \draw[arr] (closed.south) -- (rel.north);
-    \node[lab, anchor=west] at (4.85,-4.2) {relevant, and its name};
-    \draw[arr] (closed.east) -- (11.0,-3.3) -- (fa.north);
-    \node[lab, anchor=north] at (8.4,-3.45) {false alarm};
+    \node[lab, anchor=west] at (4.85,-4.2) {confirm real fault};
+    \draw[arr] (closed.east) -- (11.2,-3.3) -- (fa.north);
+    \node[lab, anchor=north] at (8.8,-3.45) {mark false alarm};
 
-    % both answers are reversible: withdrawing deletes the example as well
-    \draw[adv] (rel.west) -- (0.95,-5.2) -- (0.95,-3.3) -- (closed.west);
-    \node[lab, anchor=west] at (1.15,-4.25) {withdraw};
-    \draw[adv] (fa.east) -- (14.5,-4.6) -- (14.5,-3.3) -- (closed.east);
-    \node[lab, anchor=north east] at (14.35,-3.45) {withdraw};
+    % Reversible episode decisions (when not bound to an incident)
+    \draw[adv] (rel.west) -- (0.85,-5.2) -- (0.85,-3.3) -- (closed.west);
+    \node[lab, anchor=west] at (1.0,-4.25) {withdraw};
+    \draw[adv] (fa.east) -- (14.6,-4.6) -- (14.6,-3.3) -- (closed.east);
+    \node[lab, anchor=north east] at (14.45,-3.45) {withdraw};
 
-    % the incident: the five states of the transition table
-    \node[st=4.2cm] (iopen)     at (4.6,-7.5)  {\textbf{\texttt{OPEN}}};
-    \node[st=4.2cm] (imaint)    at (4.6,-9.2)
-      {\textbf{\texttt{UNDER\_MAINTENANCE}}};
-    \node[st=4.2cm] (ipending)  at (4.6,-10.9)
-      {\textbf{\texttt{RESOLUTION\_PENDING}}};
-    \node[st=4.2cm] (iresolved) at (4.6,-12.6) {\textbf{\texttt{RESOLVED}}};
-    \node[st=4.6cm] (ireopen)   at (11.0,-14.8) {\textbf{\texttt{REOPENED}}\\
-      \textit{the same two answers}};
+    % Incident states
+    \node[st=4.4cm] (iopen)     at (4.6,-7.6)  {\textbf{\texttt{OPEN}}};
+    \node[st=4.4cm] (imaint)    at (4.6,-9.3)  {\textbf{\texttt{UNDER\_MAINTENANCE}}};
+    \node[st=4.4cm] (ipending)  at (4.6,-11.0) {\textbf{\texttt{RESOLUTION\_PENDING}}};
+    \node[st=4.4cm] (iresolved) at (4.6,-12.7) {\textbf{\texttt{RESOLVED}}\\
+      \textit{consolidates training example}};
+    \node[st=4.6cm] (ireopen)   at (11.2,-14.6) {\textbf{\texttt{REOPENED}}\\
+      \textit{fault recurred after repair}};
 
-    % the answer that names a fault is what opens the second half
-    \draw[arr] (rel.south) -- ++(0,-0.75) -| (iopen.north);
-    \node[lab, anchor=west] at (4.85,-6.35) {open an incident};
+    \draw[arr] (rel.south) -- ++(0,-0.7) -| (iopen.north);
+    \node[lab, anchor=west] at (4.85,-6.4) {open or attach to incident};
 
     \draw[arr] (iopen) -- (imaint);
-    \node[lab, anchor=west] at (4.85,-8.6) {start maintenance};
+    \node[lab, anchor=west] at (4.85,-8.55) {start maintenance};
     \draw[arr] (imaint) -- (ipending);
-    \node[lab, anchor=west] at (4.85,-10.3) {complete};
+    \node[lab, anchor=west] at (4.85,-10.25) {complete maintenance};
     \draw[arr] (ipending) -- (iresolved);
-    \node[lab, anchor=west] at (4.85,-12.0) {the problem is gone};
+    \node[lab, anchor=west] at (4.85,-11.95) {operator confirms resolved};
 
-    % the two answers that undo a step, each in a lane of its own
-    \draw[ret] (ipending.east) -- (9.4,-10.9) -- (9.4,-7.5) -- (iopen.east);
-    \node[lab, anchor=west] at (9.6,-10.1) {the problem is still there};
-    \draw[adv] (iresolved.east) -- (11.0,-12.6) -- (ireopen.north);
-    \node[lab, anchor=north] at (8.0,-12.75) {reopen};
-    \draw[adv] (ireopen.east) -- (14.6,-14.8) -- (14.6,-9.2) -- (imaint.east);
+    \draw[ret] (ipending.east) -- (9.3,-11.0) -- (9.3,-7.6) -- (iopen.east);
+    \node[lab, anchor=west] at (9.45,-10.0) {fault persists};
+    \draw[adv] (iresolved.east) -- (11.2,-12.7) -- (ireopen.north);
+    \node[lab, anchor=north] at (8.4,-12.85) {reopen};
+    \draw[adv] (ireopen.east) -- (14.6,-14.6) -- (14.6,-9.3) -- (imaint.east);
   \end{tikzpicture}%
   }
-  \caption{Episode and incident lifecycle states.}
+  \caption{Lifecycle states of an anomaly episode and a maintenance incident.}
   \label{fig:fault-review-lifecycle}
 \end{figure}
 
-Figure~\ref{fig:fault-review-lifecycle} omits three background operations because they do not introduce additional lifecycle states: (i)~deferred vector extraction when an episode closes following an early operator confirmation; (ii)~startup recovery, which computes pending vectors for episodes that closed while the service was offline (particularly important for false positives, which do not open an incident that would trigger a later measurement); and (iii)~leave-one-out evaluation logging upon incident creation together with sample deduplication upon resolution, ensuring each confirmed fault updates the classifier once rather than twice while recording any subsequent disagreement if elevated episodes recur on the same vehicle after resolution.
+While an incident is open, its confirmed episode contributes a \emph{provisional} training example. Once the operator verifies that maintenance resolved the fault (\texttt{RESOLVED}), the service replaces that provisional entry with a single \emph{consolidated} example built from the incident's linked episodes (excluding any episodes starting after maintenance finished). Thus, each physical fault teaches the fault mapper once rather than once per repeated alert.
+
+\subsection{Diagnostic Feature Vector and Fixed Analysis Window}
+\label{subsec:arch_diagnostic_vector}
+
+To compare two alerts across different episodes and different vehicles, \texttt{fault-review} converts each confirmed episode (or incident) into a fixed-order \textbf{43-feature diagnostic vector} (schema \texttt{v7}), structured into five blocks as shown in Table~\ref{tab:diagnostic_vector_blocks}.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Structure of the 43-feature diagnostic vector (\texttt{v7}) used by the two classification mappers.}
+\label{tab:diagnostic_vector_blocks}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l c X@{}}
+\toprule
+\textbf{Block} & \textbf{Features} & \textbf{What It Captures} \\
+\midrule
+Residual shares & 9 & Mean per-channel reconstruction error share (\texttt{feat\_share\_*}) across the 9 contracted channels (sums to 1) \\
+Intensity ratios & 4 & Dimensionless ratios of reconstruction score against the detector's warning and anomaly thresholds (capped at 5) \\
+Shape ratios & 3 & Temporal steadiness inside the window: anomaly fraction, dominant-share spread, and score coefficient of variation \\
+Physical deviations & 21 & Median, 5th, and 95th percentiles of 7 physical plant channels (motor current/temp/power, battery voltage/current/temp, and \texttt{vibration\_rms}), expressed in robust spreads relative to that vehicle's own \texttt{normal\_reference.json} (capped at 10) \\
+Whole-interval envelope & 6 & Macroscopic profile over the full episode: log elevated duration, rise/fall fractions, peak-to-median ratios, and log area above the warning line \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Four design principles govern how this vector is constructed:
+\begin{enumerate}
+    \item \textbf{Fixed 60-second peak-centred analysis window:} Rather than averaging over an entire episode of arbitrary length (which would cause longer episodes to exhibit larger extrema simply from having more samples), the window-level blocks are read from the single 60-second scored window whose centre lies nearest to the episode's peak score (within a $\pm 15\,$s tolerance, Figure~\ref{fig:window-selection}). This captures 30~seconds of ramp-up before the peak and 30~seconds of plant response after it, while admitting episode duration only once via the logarithmic envelope block.
+    \item \textbf{Per-vehicle normal reference:} Each physical channel is normalised against that specific vehicle's median and robust spread ($\mathrm{IQR}/1.349$), computed during training and stored in MLflow as \texttt{preprocessor/normal\_reference.json}. Comparing a vehicle against its own baseline prevents the mappers from accidentally learning vehicle identity instead of fault signatures. Forward velocity (\texttt{vx}) and yaw rate (\texttt{omega}) remain in the residual shares but are excluded from the physical block because stop-and-turn route geometry dominates their percentiles.
+    \item \textbf{Outlier capping:} Intensity ratios (capped at 5) and physical deviations (capped at 10 robust spreads) prevent extreme transient events, such as a locked-rotor stall, from distorting the scaler across all other fault classes.
+    \item \textbf{Refuse rather than impute:} All window percentiles are read from \texttt{fault-review}'s own rolling 7-day SQLite log—never from QuestDB. If an operator confirms an episode while it is still open (before the 30~seconds after the peak have occurred), the label is saved immediately and vector extraction is deferred automatically until the episode closes. If a gap or retention cutoff leaves the analysis window missing, the vector is marked \texttt{unavailable} and omitted from training rather than filled with zeros.
+\end{enumerate}
 
 \begin{figure}[H]
   \centering
-  \resizebox{0.99\linewidth}{!}{%
+  \resizebox{0.96\linewidth}{!}{%
   \begin{tikzpicture}[
-    font=\small,
-    arr/.style={-{Stealth[length=2.6mm]}, draw=black!60, thick},
-    ret/.style={-{Stealth[length=2.6mm]}, draw=red!60!black, thick, dashed},
-    lab/.style={font=\scriptsize, inner sep=1.5pt, text=black!75, fill=white},
-    btitle/.style={font=\normalsize\bfseries, anchor=south west, inner sep=0pt},
-    init/.style={circle, draw=black!60, fill=black!60, inner sep=1.3pt},
-    sv/.style={draw=green!50!black, fill=green!6, rounded corners=2pt,
-               align=center, inner sep=4pt, text width=3.5cm},
-    trap/.style={draw=red!60!black, fill=red!5, rounded corners=2pt,
-                 align=center, inner sep=4pt, text width=3.5cm},
-    eph/.style={draw=orange!70!black, fill=orange!8, rounded corners=2pt,
-                align=center, inner sep=4pt, text width=3.5cm},
+    font=\small, x=0.085cm, y=1.1cm,
+    bar/.style={draw=#1, fill=#1!12, rounded corners=2pt, line width=0.7pt},
+    ctr/.style={draw=#1, fill=#1, diamond, inner sep=1.6pt},
+    lbl/.style={font=\footnotesize, inner sep=2pt},
+    wname/.style={font=\scriptsize\bfseries, anchor=east, inner sep=2pt,
+                  text width=3.2cm, align=right},
+    verdict/.style={font=\scriptsize\bfseries, anchor=west, inner sep=2pt},
   ]
-    \node[btitle] at (0,-0.35) {Server-persisted states (SQLite)};
-    \node[btitle] at (0,-6.15) {Ephemeral client UI states (browser tab)};
-    \draw[draw=green!50!black, fill=green!3, rounded corners=3pt, line width=0.9pt]
-      (0,-0.55) rectangle (20.6,-4.95);
-    \draw[draw=orange!70!black, fill=orange!4, densely dashed, rounded corners=3pt,
-          line width=0.9pt] (0,-6.35) rectangle (20.6,-11.35);
+    \fill[gray!10] (-15,0.9) rectangle (15,-4.5);
+    \draw[gray!55, dashed] (-15,0.9) -- (-15,-4.5);
+    \draw[gray!55, dashed] (15,0.9) -- (15,-4.5);
+    \node[lbl, anchor=south, text=black!65] at (0,1.25)
+      {accepted centre tolerance: $\pm 15$\,s around peak};
+    \draw[line width=1.1pt] (0,-4.5) -- (0,0.95);
+    \node[lbl, anchor=south, font=\small\bfseries] at (0,0.95) {peak};
 
-    \node[sv]  (un)   at (3.0,-2.85)  {\textbf{Unanswered}\\
-      \textit{Pending review: suggestion shown}};
-    \node[trap] (wait) at (8.2,-2.85) {\textbf{Confirmed, no incident}\\
-      \textit{Still pending review; Accept enabled}};
-    \node[sv]  (inc)  at (13.4,-2.85) {\textbf{Linked to incident}\\
-      \textit{Moved to incident workflow\\ (Figure~\ref{fig:fault-review-lifecycle})}};
-    \node[sv]  (fa)   at (18.2,-2.85) {\textbf{Marked false positive}\\
-      \textit{Confirmed: Undo available}};
+    \node[wname] at (-63,-0.2) {Target analysis window};
+    \filldraw[bar=blue!70!black] (-30,0) rectangle (30,-0.42);
+    \node[lbl, text=blue!60!black, anchor=west] at (32,-0.21)
+      {30\,s before peak + 30\,s after peak};
 
-    \node[eph] (choose) at (3.0,-7.5)  {\textbf{Selecting label}\\
-      \textit{Label selected or entered}};
-    \node[eph] (send)  at (8.2,-7.5)   {\textbf{Submitting}\\
-      \textit{Card controls disabled}};
-    \node[eph] (bad)   at (8.2,-10.25) {\textbf{Rejected}\\
-      \textit{Request rejected (HTTP error displayed)}};
+    \node[wname] at (-63,-1.2) {Window scoring peak ($+0$\,s)};
+    \filldraw[bar=red!70!black] (-60,-1) rectangle (0,-1.42);
+    \node[ctr=red!70!black] at (-30,-1.21) {};
+    \node[verdict, text=red!70!black] at (2,-1.21) {rejected (centre 30\,s early; misses post-peak)};
 
-    \node[init] (start) at (-1.9,-2.85) {};
-    \draw[arr] (start) -- node[lab, above] {poll received} (un.west);
+    \node[wname] at (-63,-2.2) {Window at peak $+15$\,s};
+    \filldraw[bar=green!45!black] (-45,-2) rectangle (15,-2.42);
+    \node[ctr=green!45!black] at (-15,-2.21) {};
+    \node[verdict, text=green!40!black] at (17,-2.21) {earliest accepted window};
 
-    % the operator's own three
-    \draw[arr] ([xshift=-9mm]un.south) -- node[lab, right] {select label}
-      ([xshift=-9mm]choose.north);
-    \draw[arr] ([xshift=9mm]choose.north) -- node[lab, left] {Clear}
-      ([xshift=9mm]un.south);
-    \draw[arr] (choose.east) -- node[lab, above] {Accept} (send.west);
+    \node[wname] at (-63,-3.2) {Window at peak $+30$\,s};
+    \filldraw[bar=blue!70!black, line width=1.2pt] (-30,-3) rectangle (30,-3.42);
+    \node[ctr=blue!70!black] at (0,-3.21) {};
+    \node[verdict, text=blue!65!black] at (32,-3.21) {ideal match (selected in healthy logs)};
 
-    % the four answers of the two calls one Accept is made of, fanned upward
-    \draw[arr] ([xshift=-1.3cm]send.north) --
-      node[lab, align=right, anchor=east] {label saved; incident rejected}
-      ([xshift=-1.3cm]wait.south);
-    \draw[arr] (send.north east) -- (inc.south west);
-    \node[lab, anchor=west] at (9.6,-4.55) {both requests succeeded};
-    \draw[arr, rounded corners=2pt] (send.east) -|
-      node[lab, above, pos=0.35] {false positive saved} (fa.south);
-    \draw[arr] ([xshift=-1.3cm]send.south) -- node[lab, anchor=west]
-      {first request failed} ([xshift=-1.3cm]bad.north);
+    \node[wname] at (-63,-4.2) {Window at peak $+60$\,s};
+    \filldraw[bar=red!70!black] (0,-4) rectangle (60,-4.42);
+    \node[ctr=red!70!black] at (30,-4.21) {};
+    \node[verdict, text=red!70!black] at (62,-4.21) {rejected (centre 30\,s late; misses ramp-up)};
 
-    % the two retries, and the answer the page reads to tell them apart
-    \draw[arr] ([xshift=1.3cm]bad.north) -- node[lab, anchor=west, align=left]
-      {Retry Accept,\\ nothing stored} ([xshift=1.3cm]send.south);
-    \draw[arr] ([xshift=1.7cm]wait.south) --
-      node[lab, anchor=west, align=left, pos=0.18]
-      {Retry Accept,\\ label already stored} ([xshift=1.7cm]send.north);
-
-    % the two the store decides, bridging above the row
-    \draw[arr] (fa.north) -- ++(0,1.05) -| node[lab, above, pos=0.5] {Undo}
-      (un.north);
-    \draw[arr] (inc.north) -- ++(0,0.4) -| node[lab, above, pos=0.5]
-      {incident link removed} ([xshift=1.1cm]un.north);
-
-    \draw[ret] ([xshift=-8mm]inc.south) -- ++(0,-0.6) -|
-      node[lab, above, pos=0.5] {stale incident list} ([xshift=6mm]wait.north);
-
-    \node[font=\scriptsize, text=black!70, anchor=west] at (0,-11.75)
-      {Red: state entered only after a partial or failed request};
+    \draw[-{Stealth[length=2.6mm]}, draw=black!60] (-68,-5.0) -- (78,-5.0);
+    \foreach \t in {-60,-45,-30,-15,0,15,30,45,60} {
+      \draw[draw=black!60] (\t,-5.1) -- (\t,-4.9);
+      \node[lbl, anchor=north, text=black!70] at (\t,-5.12)
+        {\ifnum\t=0 peak\else\ifnum\t<0\the\numexpr\t\relax\else $+\t$\fi\fi};}
+    \node[lbl, anchor=north west, text=black!70] at (80,-5.08) {seconds};
   \end{tikzpicture}%
   }
-  \caption{Review card states in the digital twin interface.}
-  \label{fig:review-card-lifecycle}
+  \caption{Selection of the peak-centred 60-second analysis window from the local window log.}
+  \label{fig:window-selection}
 \end{figure}
 
-Figure~\ref{fig:review-card-lifecycle} illustrates the client-side state machine of a review card in the digital twin interface. The frontend maintains no persistent episode state locally; instead, it polls the episode and incident endpoints once per second and derives each card's displayed state from the server response. Because accepting a fault label requires two sequential HTTP calls (\texttt{POST /confirm} followed by \texttt{POST /incidents}), a failure in the first call leaves nothing stored, whereas a failure in the second (for example, when an episode is still open and its post-peak analysis window is incomplete) leaves the confirmation persisted without an associated incident. Retrying \texttt{Accept} is idempotent because the frontend checks the server-persisted confirmation status and re-issues only the incident creation request once the episode has closed.
+\subsection{Nearest-Centroid Mappers, Reject Option, and Operator Decision Paths}
+\label{subsec:arch_mappers_decisions}
+
+Because an industrial deployment starts with zero labelled faults and accumulates confirmed cases one at a time, both mappers use a lightweight \textbf{nearest-class-centroid classifier} over robustly scaled 43-feature vectors (\texttt{RobustScaler} + scaled Euclidean distance). Each class is represented by its centroid and an \textbf{acceptance ball} whose radius equals the distance to its farthest member (floored at one scaled spread so a single confirmed example already defines a valid region).
+
+To avoid misleading operators with forced guesses, both mappers implement an explicit \textbf{reject option}: a new episode receives a suggestion only if it falls inside \textbf{exactly one} class ball; if it lies outside every ball or falls in an ambiguous overlap, the mapper abstains (\texttt{UNKNOWN} for relevance, \texttt{UNKNOWN\_FAULT} for fault type). Consequently, the service evaluates each mapper with \textbf{coverage} (the fraction of reviews it answered) and \textbf{abstention rate} ($1 - \text{coverage}$) alongside precision, recall, and F1 computed over non-abstained predictions. Every suggestion is logged \emph{before} the operator answers so accuracy reflects genuine online performance, and each mapper trains strictly on examples scored by the currently active detector version so incompatible feature spaces are never mixed.
+
+Table~\ref{tab:operator_decision_paths} summarises the four decision paths available to an operator and how each one affects the two mappers and the incident workflow.
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\caption{Effect of each operator review decision on the two mappers and incident tracking.}
+\label{tab:operator_decision_paths}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}l l l X@{}}
+\toprule
+\textbf{Operator Decision} & \textbf{Relevance Mapper} & \textbf{Fault Mapper} & \textbf{Incident \& Workflow Effect} \\
+\midrule
+Real fault (named) & Learns \texttt{RELEVANT} & Learns named class & Opens a new incident (or attaches to an open incident on the same vehicle) \\
+Real fault (\texttt{UNKNOWN\_FAULT}) & Learns \texttt{RELEVANT} & Added as veto (not a class) & Opens or attaches to an incident; nearby future vectors stay \texttt{UNKNOWN\_FAULT} \\
+False alarm (\texttt{FALSE\_POSITIVE}) & Learns \texttt{FALSE\_POSITIVE} & Not used & No incident opened; available individually or in bulk for clearing regime spikes \\
+No answer / Withdrawn & Not used & Not used & Remains pending (or returns to pending if withdrawn before linking to an incident) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Worked Operator Scenarios}
+\label{subsec:arch_worked_scenarios}
+
+To make the interaction concrete, consider two typical situations an operator encounters in the digital twin's \texttt{/episodes} view for vehicle \texttt{t11}:
+
+\begin{enumerate}
+    \item \textbf{Scenario A — Clearing a false alarm (regime transition):} Vehicle \texttt{t11} finishes a delivery and docks to charge. The abrupt current step briefly raises the autoencoder score above the warning threshold for eight seconds before returning to normal. Thirty normal seconds later, \texttt{fault-review} closes the episode and displays a pending card showing a short \texttt{SUSPICIOUS} spike dominated by \texttt{battery\_current}. Recognising a routine charging transition, the operator selects \emph{False alarm} (or uses the bulk action to clear similar spikes). The service freezes the 43-feature vector, records \texttt{FALSE\_POSITIVE}, opens no incident, and refits \texttt{agv-relevance-mapper} so future charging transitions are suggested as false alarms.
+    \item \textbf{Scenario B — Confirming, repairing, and learning a real fault:} Later, \texttt{t11} develops \texttt{GearboxDegradation}. Motor current, mechanical power, winding temperature, and housing vibration rise persistently, pushing the score past the anomaly threshold. The operator opens the episode card, inspects the dominant residual shares and elevated physical deviations, and sees \texttt{UNKNOWN\_FAULT} (as no prior gearbox fault exists yet). The operator selects \texttt{GearboxDegradation} and confirms the alert, opening an \texttt{OPEN} incident and training both mappers with a provisional example. A technician services the drivetrain (\texttt{UNDER\_MAINTENANCE} $\rightarrow$ \texttt{RESOLUTION\_PENDING}), and once telemetry returns to normal, the operator confirms resolution (\texttt{RESOLVED}), consolidating the incident's vector into the permanent fault centroid.
+\end{enumerate}
+
+Figure~\ref{fig:review-worked-example} illustrates an important timing edge case recorded during live testing of Scenario~B: when the operator confirmed \texttt{GearboxDegradation} 55~seconds after the episode opened (while it was still ongoing), the 60-second window centred on the current peak (\texttt{17:49:10}) extended past the latest logged sample (\texttt{17:49:17}). Rather than inventing missing readings, the service saved the operator's label immediately, postponed incident creation, and extracted and froze the complete 60-second vector automatically once the episode closed at \texttt{17:53:12}.
 
 \begin{figure}[H]
   \centering
-  \resizebox{!}{0.76\textheight}{%
+  \resizebox{!}{0.68\textheight}{%
   \begin{tikzpicture}
     \tikzumlset{call padding=1.6}
     \begin{umlseqdiag}
@@ -1004,40 +892,38 @@ Figure~\ref{fig:review-card-lifecycle} illustrates the client-side state machine
       \umlobject[no ddots, x=5.2]{Twin}
       \umlobject[no ddots, x=11.0]{Review}
       \umlobject[no ddots, x=17.6, stereo=database]{Store}
-      \begin{umlcall}[dt=5, op={log window \texttt{17:48:23} opens the episode},
+      \begin{umlcall}[dt=5, op={window at \texttt{17:48:23} opens episode},
         type=asynchron]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=15, op={\texttt{GET /api/episodes}}, type=synchron,
-        return={the open card, 55 s old}]{Twin}{Review}\end{umlcall}
-      \begin{umlcall}[dt=11, op={Accept \texttt{GearboxDegradation}},
+      \begin{umlcall}[dt=14, op={\texttt{GET /api/episodes}}, type=synchron,
+        return={open episode card (55\,s old)}]{Twin}{Review}\end{umlcall}
+      \begin{umlcall}[dt=10, op={confirm \texttt{GearboxDegradation}},
         type=asynchron]{Operator}{Twin}\end{umlcall}
-      \begin{umlcall}[dt=14, op={\texttt{POST /confirm} at \texttt{17:49:18}},
-        type=synchron, return={the label}]{Twin}{Review}\end{umlcall}
-      \begin{umlcall}[dt=14,
-        op={read the \texttt{60 s} centred on \texttt{17:49:10}}, type=synchron,
-        return={the log ends at \texttt{17:49:17}}]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=14, op={keep the answer, freeze no vector},
-        type=synchron, return={the review row}]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=14, op={\texttt{POST /incidents}}, type=synchron,
-        return={refused: \texttt{17:49:40} had not happened}]{Twin}{Review}
+      \begin{umlcall}[dt=13, op={\texttt{POST /confirm} at \texttt{17:49:18}},
+        type=synchron, return={label saved}]{Twin}{Review}\end{umlcall}
+      \begin{umlcall}[dt=13,
+        op={read 60\,s centred on peak \texttt{17:49:10}}, type=synchron,
+        return={log ends at \texttt{17:49:17} (incomplete)}]{Review}{Store}\end{umlcall}
+      \begin{umlcall}[dt=13, op={store confirmation; defer vector},
+        type=synchron, return={review row}]{Review}{Store}\end{umlcall}
+      \begin{umlcall}[dt=13, op={\texttt{POST /incidents}}, type=synchron,
+        return={deferred until episode closes}]{Twin}{Review}
       \end{umlcall}
-      \begin{umlcall}[dt=18, op={log window \texttt{17:53:12} closes the episode},
+      \begin{umlcall}[dt=17, op={normal streak at \texttt{17:53:12} closes episode},
         type=asynchron]{Review}{Store}\end{umlcall}
-      \begin{umlcall}[dt=15,
-        op={read its \texttt{60 s}, worst window now \texttt{17:50:49}},
-        type=synchron, return={\texttt{17:50:19} to \texttt{17:51:19}}]{Review}{Store}
+      \begin{umlcall}[dt=14,
+        op={read 60\,s centred on final peak \texttt{17:50:49}},
+        type=synchron, return={\texttt{17:50:19}--\texttt{17:51:19} complete}]{Review}{Store}
       \end{umlcall}
-      \begin{umlcall}[dt=14, op={freeze the vector the answer was owed},
-        type=synchron, return={the training row}]{Review}{Store}\end{umlcall}
+      \begin{umlcall}[dt=13, op={freeze 43-feature vector \& refit mappers},
+        type=synchron, return={training example stored}]{Review}{Store}\end{umlcall}
     \end{umlseqdiag}
   \end{tikzpicture}%
   }
-  \caption{Worked sequence of an early operator review and deferred vector extraction.}
+  \caption{Worked sequence of an early operator confirmation on vehicle \texttt{t11} and deferred vector extraction.}
   \label{fig:review-worked-example}
 \end{figure}
 
-Figure~\ref{fig:review-worked-example} shows an actual recorded trace of this early-confirmation path for vehicle \texttt{t11}: when the operator confirmed \texttt{GearboxDegradation} 55~s after the episode opened, the 60~s window centred on the current peak (\texttt{17:49:10}) extended past the latest logged sample (\texttt{17:49:17}), so the label was stored, incident creation was rejected, and the feature vector was extracted automatically once the episode closed at \texttt{17:53:12}.
-
-The review workflow described in this section implements use case UC-04 (Chapter~\ref{chap:requirements_analysis}, Section~\ref{sec:use_cases}), whose high-level message sequence is shown in Figure~\ref{fig:sd-classify}.
+The workflow described in this section realises use case UC-04 (Chapter~\ref{chap:requirements_analysis}, Section~\ref{sec:use_cases}), whose high-level message sequence is shown in Figure~\ref{fig:sd-classify}.
 \section{Grafana Dashboards}
 \label{sec:arch_observability}
 \textit{Implementation: Chapter~\ref{chap:system_implementation}, Section~\ref{sec:grafana_implementation}.}

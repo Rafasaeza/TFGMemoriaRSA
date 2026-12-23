@@ -561,11 +561,21 @@ Service Catalogue & Core Infrastructure & Mosquitto MQTT Broker (TCP), Telegraf 
 
 \section{Fault Review Implementation}
 \label{sec:fault_review_implementation}
-\textit{Architectural counterpart: Chapter~\ref{chap:system_architecture}, Section~\ref{sec:arch_fault_review}.}
+\textit{Architectural counterpart: Chapter~\ref{chap:system_architecture}, Section~\ref{sec:arch_fault_review}. Complete schema and API inventory: Appendix~\ref{app:fault_review}.}
 
-The service \texttt{fault-review} is a FastAPI application with one SQLite database and no external store of its own. It consumes \texttt{fleet-anomalies} on \texttt{redpanda-net} and folds every window into an episode of its vehicle: the aggregates a card is drawn from, and one copy of each window it consumed, which is where the analysis window of a later review is measured. A confirmation measures that copy, writes the resulting vector once together with how it was measured, and refits \texttt{agv-relevance-mapper} and \texttt{agv-fault-mapper} in the experiment \texttt{agv-fault-mapping}, reached on \texttt{ml-net}. The detector is not refitted and its experiment is not written to.
+The \texttt{fault-review} service is deployed as a single Python container (\texttt{docker/fault-review/}) combining a FastAPI/Uvicorn HTTP server on port~8091, a background Kafka consumer thread subscribed to \texttt{fleet-anomalies} on \texttt{redpanda-net}, and an embedded SQLite database (\texttt{/data/episodes.db}) persisted on the \texttt{fault-review-data} volume. The digital twin proxies all \texttt{/api/} calls to this container over \texttt{redpanda-net}, so the operator interacts with a single origin in the browser without exposing direct database connections.
 
-The review itself is a view of the digital twin, which reaches this service over HTTP: it asks for the pending episodes and for the readings of one of them, and posts back the label the operator chose. The same view reads \texttt{/api/learning/report}, which reports what each mapper has learned and the share of readings it answered at all. An incident is opened from an episode rather than from a detection, and it carries the episodes that belong to it, the maintenance recorded against it, and the example the fault mapper learns from. Table~\ref{tab:fault_review_api} summarises the main REST endpoints and SQLite persistence responsibilities of the service.
+To keep reviews independent of QuestDB's operational retention, the background consumer stores a rolling seven-day copy of every scored window (\texttt{window\_log}) alongside episode aggregates. Whenever an operator confirms, withdraws, or resolves a case, the service computes the 43-feature diagnostic vector (\texttt{v7}) using \texttt{preprocessor/normal\_reference.json} fetched from MLflow on \texttt{ml-net}, persists the frozen vector and its provenance in SQLite first (so no operator decision is lost if MLflow is briefly unreachable), and refits \texttt{agv-relevance-mapper} and \texttt{agv-fault-mapper} in the \texttt{agv-fault-mapping} experiment.
+
+Four lightweight engineering guardrails keep the review store consistent as the platform evolves:
+\begin{itemize}
+    \item \textbf{Per-detector isolation (\texttt{FAULT\_REVIEW\_DETECTOR\_STRICT}):} Each mapper trains exclusively on examples scored by the currently active production detector version so residual shares from different autoencoder cells are never mixed.
+    \item \textbf{Vector-contract stamping and startup re-measurement:} Every stored vector carries a width-and-hash signature of the active feature schema (\texttt{v7}); on startup, \texttt{remeasure\_stale\_vectors()} recomputes any older examples whose windows are still present in \texttt{window\_log} and flags unavailable ones explicitly.
+    \item \textbf{Schema-as-code parity:} The service mounts \texttt{schema/fleet\_features.yml} read-only and checks channel consistency at startup so contracted channels and physical-block inputs stay aligned.
+    \item \textbf{Non-empty evaluation gates:} Online accuracy metrics (\texttt{coverage}, \texttt{abstention\_rate}, precision, recall, and macro-F1) are computed strictly from suggestions logged \emph{before} each operator decision, refusing to report leave-one-out accuracy when a class holds only one example.
+\end{itemize}
+
+Table~\ref{tab:fault_review_api} summarises the primary HTTP endpoints and SQLite persistence groups; the full nine-table schema, environment variables, incident transition matrix, and complete route inventory are documented in Appendix~\ref{app:fault_review}.
 
 \begin{table}[htbp]
 \centering
@@ -577,14 +587,14 @@ The review itself is a view of the digital twin, which reaches this service over
 \toprule
 \textbf{Interface / Store} & \textbf{Endpoint / Entity} & \textbf{Responsibility} \\
 \midrule
-HTTP API & \texttt{GET /api/episodes} & Lists open, pending, and confirmed anomaly episodes for the digital twin \\
- & \texttt{GET /api/episodes/\{id\}/readings} & Returns buffered window percentiles and error shares for operator inspection \\
- & \texttt{POST /api/episodes/\{id\}/confirm} & Persists operator feedback (false positive or fault label), freezes vectors, and triggers mapper refit \\
- & \texttt{POST /api/incidents} & Opens and updates maintenance incidents linked to confirmed relevant episodes \\
- & \texttt{GET /api/learning/report} & Reports relevance and fault mapper coverage, precision, and leave-one-out metrics \\
+HTTP API & \texttt{GET /api/episodes} & Lists open, pending, and confirmed episodes with current mapper suggestions \\
+ & \texttt{GET /api/episodes/\{id\}/readings} & Returns buffered residual shares and physical channel percentiles for inspection \\
+ & \texttt{POST /api/episodes/\{id\}/confirm} & Persists false positive or fault label, freezes the 43-feature vector, and refits mappers \\
+ & \texttt{POST /api/incidents} \& \texttt{/transition} & Opens maintenance incidents, links episodes, and advances lifecycle states \\
+ & \texttt{GET /api/learning/report} & Reports coverage, abstention rate, and pre-answer classification metrics \\
 \addlinespace
-SQLite Store & Episodes \& Window Buffer & Stores episode aggregates and the bounded rolling copy of consumed \texttt{fleet-anomalies} windows \\
- & Reviews, Vectors \& Incidents & Persists frozen normalised feature vectors, provenance metadata, and incident lifecycle transitions \\
+SQLite Store & Episodes \& 7-Day Window Log & Stores episode aggregates and the rolling copy of consumed \texttt{fleet-anomalies} windows \\
+ & Examples, Incidents \& Logs & Persists frozen vectors with contract provenance, incident records, and pre-answer prediction logs \\
 \bottomrule
 \end{tabularx}
 \end{table}
