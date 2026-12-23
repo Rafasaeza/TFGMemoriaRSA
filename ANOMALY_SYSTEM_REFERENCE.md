@@ -469,36 +469,56 @@ happen is the campaign, not another change to the mapper.
 
 ## 11. Where the thesis text no longer matches this code
 
-Flagged for the author, not edited (`/mnt/c/Users/rs97881/Desktop/TFG` is read-only for this
-agent). The claims below are in the manuscript as it stands and are now untrue of the code.
+`/mnt/c/Users/rs97881/Desktop/TFG` is read-only for this agent as a rule; on 2026-12-23 the author
+explicitly authorised the appendices, and items 1 to 3 below were therefore *fixed* rather than
+flagged, in the commit that carries this file's appendix update. Items 4 and 5 remain for the
+author, together with everything outside the appendices.
 
-1. `appendices/faultReview.tex`, "What a stored vector measures": *"Under the label `v5` the
-   vector holds thirty-four numbers in four blocks … percentile of the six physical
-   channels."* The running contract is `v7`: five blocks, 43 numbers, **seven** physical
-   channels; the fifth block is the envelope, added by `v6`. The same section's
-   `examples` table says *"the frozen 34-number vector"*.
-2. Same appendix, after the table: *"a contracted channel appears as a column of the
-   episode, as a share, and as a dimension of the vector without an edit."* It is false for
-   the physical block, which is an explicit list in three files; `vibration_rms` is exactly
-   the channel that the missing edit cost. Either the sentence is narrowed to the share
-   blocks, or the parity guard introduced with `v7` is described.
-3. Neither `faultReview.tex` nor `systemArchitecture` mentions the **vector-contract stamp**,
-   `remeasure_stale_vectors`, or the distinction between *aged out of the log* and *never
-   measurable in this contract*. Those are now the mechanism by which a contract change
-   preserves the fleet's answers, and they are the reason the "labels survive a geometry
-   change" claim is true.
+1. ~~`appendices/faultReview.tex`, "What a stored vector measures": *"Under the label `v5` the
+   vector holds thirty-four numbers in four blocks … percentile of the six physical channels."*~~
+   Rewritten to the running contract: five blocks, 43 numbers, **seven** physical channels, the
+   envelope named as the fifth block with the reason it exists and the coupling it carries. The
+   `examples` table no longer states a number of columns at all; it names the contract stamp beside
+   the vector, which is what the row actually stores.
+2. ~~Same appendix, after the table: *"a contracted channel appears as a column of the episode, as
+   a share, and as a dimension of the vector without an edit."*~~ Narrowed to what is true: the
+   share blocks need no edit, the physical block is a named profile whose widening is an edit, and
+   the generator compares the copies so the edit cannot be forgotten quietly. The sentence the
+   missing `vibration_rms` edit made false is now the sentence that describes the guard.
+3. ~~Neither `faultReview.tex` nor `systemArchitecture` mentions the **vector-contract stamp**,
+   `remeasure_stale_vectors`, or the aged-out/never-measurable distinction.~~ `faultReview.tex` now
+   describes the stamp as derived from the ordered column names, the refusal of a vector whose stamp
+   is not the live one, the two named reasons a re-measure fails, the count of each outcome, and the
+   census `GET /api/learning/report` publishes under `vectors`. `systemArchitecture` still does not
+   mention them; that chapter is outside the authorised scope.
 4. The manuscript consistently says "detector and two mappers", never "three models". Either
-   phrasing is defensible, but whichever is chosen should appear in the architecture chapter
-   with the fact that they are never trained jointly.
-5. `FEATURES.md` records an unresolved simulator-calibration problem the thesis should not
-   inherit silently: `battery_temperature` reaches 101.75 °C at p99 with a median of 27.1 °C
-   and averages 79.6 °C while charging, because the pack has no thermal clamp
-   (`battery_thermal_resistance_k_w = 8.0`, `ambient_c = 22.0`). As simulated, that channel
-   reports charge state rather than cell health, which weakens any claim that the physical
-   block measures health.
+   phrasing is defensible, but whichever is chosen should appear in the architecture chapter with
+   the fact that they are never trained jointly.
+5. `FEATURES.md` records an unresolved simulator-calibration problem the thesis should not inherit
+   silently: `battery_temperature` reaches 101.75 °C at p99 with a median of 27.1 °C and averages
+   79.6 °C while charging, because the pack has no thermal clamp (`battery_thermal_resistance_k_w =
+   8.0`, `ambient_c = 22.0`). As simulated, that channel reports charge state rather than cell
+   health, which weakens any claim that the physical block measures health.
 
----
-
+The three generated listings the appendices include were refreshed against the deployed artefacts
+rather than hand-edited: `appendices/schema/fleet_anomalies.sql` and
+`appendices/config/telegraf.conf` are byte-identical to the generated QuestDB Gold DDL and the live
+bridge configuration, so both now carry the `plant_vibration_rms_{p50,p05,p95}` columns, and
+`appendices/schema/fleet_anomalies_message.json` is a Gold record taken from the running store
+after the v7 deploy (`t13`, 2026-12-23T13:42:55:452Z, score 0.0470 against the warning line of
+0.0657, nine shares summing to exactly one, seven physical triples). Before it was used, the QuestDB
+row was compared field by field with a record consumed from `fleet-anomalies` itself: 44 fields, no
+mismatch, `vehicle_key` the one column the warehouse adds. The appendix prose says where the listing
+came from rather than implying it was logged off the topic. The prose around it gained the plant
+profile, its two documented exclusions, and one sentence reading the record's own percentiles — a
+fifth percentile of zero on a channel that idles at zero, a ninety-fifth percentile of the vibration
+at the cruise baseline — because a listing of a window that contains a standstill should say so. Two consequences are worth stating, because they are the kind of
+drift a thesis accumulates silently: an appendix that copies a generated file is a third copy of the
+contract, and the two copies `gen_schema.py check` compares do not include it, so the thesis listing
+is only as current as the last time someone looked — which is why it is recorded here as identical
+and dated rather than merely present. And a listing of a live store is a measurement with a
+timestamp: the quoted record is the record the store held on that date, and quoting it after the next
+contract change without re-reading it repeats the mistake the listing was refreshed to correct.
 ## 12. How this section was judged, and against what
 
 The design is judged against four frames, chosen because each governs a different part of

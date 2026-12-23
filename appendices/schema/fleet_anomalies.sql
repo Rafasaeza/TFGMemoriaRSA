@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS fleet_anomalies (
   plant_motor_power_w_p50       DOUBLE,
   plant_motor_power_w_p05       DOUBLE,
   plant_motor_power_w_p95       DOUBLE,
+  plant_vibration_rms_p50       DOUBLE,
+  plant_vibration_rms_p05       DOUBLE,
+  plant_vibration_rms_p95       DOUBLE,
   plant_samples                 DOUBLE,
   plant_span_seconds            DOUBLE
 ) TIMESTAMP(timestamp) PARTITION BY DAY TTL 7 DAYS WAL;
@@ -79,6 +82,9 @@ ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_temperature_p95 DOUBLE;
 ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_power_w_p50 DOUBLE;
 ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_power_w_p05 DOUBLE;
 ALTER TABLE fleet_anomalies ADD COLUMN plant_motor_power_w_p95 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_vibration_rms_p50 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_vibration_rms_p05 DOUBLE;
+ALTER TABLE fleet_anomalies ADD COLUMN plant_vibration_rms_p95 DOUBLE;
 ALTER TABLE fleet_anomalies ADD COLUMN plant_samples DOUBLE;
 ALTER TABLE fleet_anomalies ADD COLUMN plant_span_seconds DOUBLE;
 
