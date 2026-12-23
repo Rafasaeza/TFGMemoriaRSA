@@ -73,6 +73,18 @@ Three artefacts carry the state of knowledge, and only three:
 163,370–163,374 rows each, span 2026-12-11 18:29Z → 2026-12-13 19:57Z, statistic
 `center = p50`, `scale = iqr/1.349`, linear percentile interpolation.
 
+**How one channel reaches every layer, and what breaks when it does not.** A contracted
+channel has to be *published* by the scoring job, *persisted* by the Gold table, *forwarded*
+by the bridge and *read* by the review vector. Four steps, four different mechanisms, and
+only the last three of them were guarded when `vibration_rms` was promoted: the rebuilt
+detector published `plant_vibration_rms_{p50,p05,p95}`, Iceberg added the columns at run time,
+and QuestDB kept them null because the physical half of the Gold field list in
+`docker/telemetry-bridge/telegraf.conf` was hand-maintained and the bridge forwards only the
+paths its configuration names. Both Gold blocks — the QuestDB DDL and the Telegraf field list
+— are now generated from the same `PLANT_PROFILE_CHANNELS` list the detector and the vector
+use, so `scripts/gen_schema.py check` fails on the omission instead of the column losing its
+values. Recorded with its measurements in `docker/fault-review/FEATURES.md`.
+
 ## 3. Stage one — recognition *that* (detection)
 
 **Input.** A window of 60 consecutive one-second samples of the nine contracted channels
@@ -339,6 +351,36 @@ The same measurement gives a platform rule worth putting in the thesis: **a chan
 to publish and expensive to add later.** A vector can only ever hold percentiles the detector
 published at the time the fault happened, so every channel the review might one day classify
 must reach the event *before* the campaign, not after it.
+
+### 9.1 The same contract, deployed (2026-12-23, 13:17Z)
+
+`main` at `602095a` was applied to the runtime by the self-hosted runner in 55 s with the
+health gate green; the affected images rebuilt (`spark-inference:0.1.0` `e569e36b6d32` →
+`10c1e8e064a9`, `fault-review:latest` `d962668bd107` → `a82d02dd63ba`). Two things are worth
+recording, because one confirms the prediction above and one corrects it.
+
+**The prediction was exact.** The live learning report reads `feature_schema: v7`, live vector
+contract `43-03aae2777c`, episodes `matching 0 / other 25`, incidents `matching 0 / other 3` —
+the same numbers the read-only copy had given. Each of the 28 examples logs that its own rows
+are still in the window log and that the column they never carried is `vibration_rms`. The
+scoring job added the three columns to the Iceberg Gold table on start-up, and QuestDB's
+`fleet_anomalies` went from 42 to 45 columns. No metric moved: the relevance mapper still
+reports coverage 0.167, the fault mapper is still refused as `insufficient_labels`. A contract
+change costs data and changes no measurement, which is the honest order of things.
+
+**The gap the review had not seen** is the one in §2. The Gold rows QuestDB holds from that
+restart carried `plant_vibration_rms_*` as null, because the bridge's physical field list was
+hand-maintained. The review service was unaffected — it consumes `fleet-anomalies` directly,
+and 1,080 windows logged after 13:18Z all carry the vibration block, seven channels per row,
+the newest reading `vibration_rms {p50 0.3845, p05 0.0, p95 1.53105}` mm/s. Those figures are
+consistent with the Silver channel itself over the same ten minutes (0 to 1.57 mm/s, mean
+0.67–0.75 per vehicle), so the block measures the intended quantity and no unit conversion is
+involved. Generating the bridge block from `PLANT_PROFILE_CHANNELS` closed it.
+
+**What the corpus is now.** 28 refused examples from the previous geometry, kept unreadable by
+choice, and a fleet that measures every window at v7 from this restart on. Every episode the
+campaign answers from here yields a 43-column vector, and none of them will ever need
+re-measuring.
 
 ## 10. Vocabulary: thesis term → code artefact
 
